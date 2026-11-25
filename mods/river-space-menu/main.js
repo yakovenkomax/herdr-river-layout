@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, focused, shared, setShared, spaces, panes } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, focused, shared, setShared, spaces, panes, keys, window } from "herdr";
 
 // { [space id]: theme color name }, read by river-spaces. No entry: the default, SWATCHES[0].
 const COLORS = "river.space-colors";
@@ -27,13 +27,41 @@ function closePane(pane) {
   else run("pane.close", { pane });
 }
 
+// The keys bound to the first of `actions` that has a binding, spelled for this platform ("⌘W", "Ctrl+W").
+function shortcut(...actions) {
+  const all = keys();
+  const k = actions.map((name) => all.find((b) => b.action === name && b.keys.trim())).find(Boolean);
+  if (!k) return "";
+  const mac = window()?.platform === "macos";
+  const names = mac ? { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘", fn: "fn" } : { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Super", fn: "Fn" };
+  const alias = { secondary: mac ? "cmd" : "ctrl", super: "cmd", win: "cmd" };
+  return k.keys.trim().split(/\s+/).map((stroke) => {
+    const parts = stroke.split("-");
+    let key = parts.pop();
+    if (key === "") { key = "-"; parts.pop(); }
+    const held = new Set(parts.map((m) => alias[m.toLowerCase()] ?? m.toLowerCase()));
+    if (/^[A-Z]$/.test(key)) held.add("shift");
+    const label = key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1).toLowerCase();
+    return [...Object.keys(names).filter((m) => held.has(m)).map((m) => names[m]), label].join(mac ? "" : "+");
+  }).join(" ");
+}
+
 function items(p) {
   const tg = p?.target ?? {};
-  if (p?.kind === "tab") return [
-    { label: "Rename", icon: "square-pen", act: () => run("tab.rename", { id: tg.id }) },
-    { label: "New tab", icon: "plus", act: () => run("tab.new", { space: tg.space }) },
-    { label: "Close", icon: "x", line: true, act: () => closeTab(tg.id) },
-  ];
+  if (p?.kind === "tab") {
+    const tabs = spaces().find((s) => s.id === tg.space)?.tabs ?? [];
+    const at = tabs.findIndex((c) => c.id === tg.id);
+    const closeTabs = (list) => () => list.forEach((c) => run("tab.close", { id: c.id }));
+    const left = at < 0 ? [] : tabs.slice(0, at), right = at < 0 ? [] : tabs.slice(at + 1);
+    return [
+      { label: "Rename", icon: "square-pen", act: () => run("tab.rename", { id: tg.id }) },
+      { label: "New tab", icon: "plus", act: () => run("tab.new", { space: tg.space }) },
+      { label: "Close", icon: "x", line: true, hint: shortcut("river-tabs.close-tab", "tab.close"), act: () => closeTab(tg.id) },
+      { label: "Close other tabs", disabled: !left.length && !right.length, act: closeTabs([...left, ...right]) },
+      { label: "Close tabs to the right", disabled: !right.length, act: closeTabs(right) },
+      { label: "Close tabs to the left", disabled: !left.length, act: closeTabs(left) },
+    ];
+  }
   if (p?.kind === "agent") return [
     { label: "Rename", icon: "square-pen", act: () => run("tab.rename", { id: tg.tab }) },
     { label: "Close", icon: "x", line: true, act: () => closePane(tg.pane) },
@@ -68,7 +96,7 @@ export default class SpaceMenu extends View {
 
   choose(i) {
     const it = items(props())[i];
-    if (!it) return;
+    if (!it || it.disabled) return;
     if (it.colors) {
       this.open = true;
       this.swatch = Math.max(0, SWATCHES.indexOf(this.color()));
@@ -96,7 +124,8 @@ export default class SpaceMenu extends View {
     else if (this.open && e.key === "enter") this.paint(SWATCHES[this.swatch]);
     else if (this.open && e.key === "escape") this.open = false;
     else if (e.key === "down" || e.key === "up") {
-      this.at = (this.at + (e.key === "down" ? 1 : list.length - 1)) % list.length;
+      const step = e.key === "down" ? 1 : list.length - 1;
+      do this.at = (this.at + step) % list.length; while (list[this.at].disabled);
       this.open = false;
     } else if (e.key === "enter" || (e.key === "right" && list[this.at]?.colors)) this.choose(this.at);
     else if (e.key === "escape") this.close();
@@ -158,18 +187,19 @@ export default class SpaceMenu extends View {
                   .gap(9)
                   .rounded(7)
                   .items_center()
-                  .text_color(t.foreground)
-                  .when(i === this.at, (el) => el.bg(t.selected))
-                  .hover((s) => s.bg(t.hover))
+                  .text_color(it.disabled ? t.dim : t.foreground)
+                  .when(i === this.at && !it.disabled, (el) => el.bg(t.selected))
+                  .when(!it.disabled, (el) => el.hover((s) => s.bg(t.hover)))
                   .on_hover((hovered, cx) => {
-                    if (!hovered) return;
+                    if (!hovered || it.disabled) return;
                     this.at = i;
                     this.open = Boolean(it.colors);
                     cx.notify();
                   })
                   .on_click((_e, cx) => { this.choose(i); cx.notify(); })
-                  .child(svg(icon(it.icon)).size(14).flex_none().text_color(t.muted))
+                  .child(it.icon ? svg(icon(it.icon)).size(14).flex_none().text_color(t.muted) : div().size(14).flex_none())
                   .child(div().flex_1().child(it.label))
+                  .when(Boolean(it.hint), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(it.hint)))
                   .when(Boolean(it.colors), (el) => el.child(svg(icon("chevron-right")).size(12).flex_none().text_color(t.dim))),
               ),
           ),
