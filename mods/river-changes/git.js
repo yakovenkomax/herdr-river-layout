@@ -44,6 +44,17 @@ export async function fileStatus(root, on, path) {
   return { status: isUntracked || code.includes("A") ? "A" : code.includes("D") ? "D" : "M", isUntracked };
 }
 
+/** Returns true only when the path is known to be absent: a check that cannot run says nothing. */
+export async function isMissing(path, on) {
+  try {
+    const result = await exec("sh", ["-c", '[ -e "$1" ] || [ -L "$1" ]', "river-changes", path], { on });
+
+    return result.code === 1;
+  } catch {
+    return false;
+  }
+}
+
 /** Returns a file's lines as unchanged rows: { rows, note }. */
 export async function fileRows(path, on) {
   const text = await readTextFile(path, { on }).catch(() => null);
