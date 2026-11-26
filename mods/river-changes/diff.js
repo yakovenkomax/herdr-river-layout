@@ -3,9 +3,9 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, Textarea, TextareaState, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { props, settings, theme } from "herdr";
+import { panes, props, run, settings, spaces, theme } from "herdr";
 
-import { fileDiff, fileRows, fileStatus, repoRoot } from "./git.js";
+import { fileDiff, fileRows, fileStatus, isMissing, repoRoot } from "./git.js";
 import { cachedLines, grammarLines } from "./grammar.js";
 import { commentsOf, describeLines, diffMode, findFileTab, isClosing, publishView, saveComments } from "./store.js";
 import { languageOf, tokenize } from "./vendor/highlight.js";
@@ -20,6 +20,8 @@ const TAB = "    ";
 const NONE = "#00000000";
 const REFRESH_MS = 4000;
 const CHECK_MS = 250;
+// Reads in a row that must find the file gone: a checkout or a rewrite takes it away for a moment.
+const MISSES_TO_CLOSE = 2;
 
 // JetBrains' Dark theme token colors (as in WebStorm).
 const SYNTAX = Object.freeze({
@@ -113,6 +115,7 @@ export class DiffView {
     this.isLoading = false;
     this.loadedKey = null;
     this.loadedAt = 0;
+    this.misses = 0;
     this.rawKey = "";
     this.expanded = new Set();
     this.selection = null;
@@ -143,6 +146,20 @@ export class DiffView {
 
   publish() {
     if (this.paneId) publishView(this.paneId, { file: String(props()?.file ?? ""), on: props()?.on ?? null, hasChanges: this.hasChanges });
+  }
+
+  // Closes the pane of a file that is gone, or its tab when it is the tab's only pane. A space's
+  // last tab stays: closing it would close the space.
+  closeGone() {
+    const own = panes().find((pane) => pane.pane === this.paneId);
+    const space = own && spaces().find((candidate) => candidate.tabs.some((tab) => tab.id === own.tab));
+    if (!space) return false;
+
+    if (panes().filter((pane) => pane.tab === own.tab).length > 1) run("pane.close", { pane: own.pane });
+    else if (space.tabs.length > 1) run("tab.close", { id: own.tab });
+    else return false;
+
+    return true;
   }
 
   check(cx) {
@@ -186,18 +203,25 @@ export class DiffView {
     if (isNew) cx.notify();
 
     cx.spawn(async (cx) => {
-      let result;
+      let result, status = null;
       // Changed files (new and deleted ones too) come as a diff, the rest as they are.
       let colorTarget = { ...target, isUntracked: true };
       try {
-        const status = target.canComment ? await fileStatus(target.root, target.on, target.path) : null;
+        status = target.canComment ? await fileStatus(target.root, target.on, target.path) : null;
         if (status) colorTarget = { ...target, isUntracked: status.isUntracked };
         result = status ? await fileDiff(target.root, target.on, { path: target.path, isUntracked: status.isUntracked }) : await fileRows(`${target.root}/${target.path}`, target.on);
       }
       catch (error) { result = { rows: [], note: String(error) }; }
 
+      // A deleted file with uncommitted changes still has its diff to show; this one has nothing.
+      const isGone = !status && Boolean(result.note) && await isMissing(`${target.root}/${target.path}`, target.on);
+
       if (this.loadedKey !== key) return;
       this.isLoading = false;
+
+      this.misses = isGone ? this.misses + 1 : 0;
+      if (this.misses >= MISSES_TO_CLOSE && this.closeGone()) return;
+      if (isGone) result = { rows: [], note: "This file no longer exists" };
 
       const rawKey = JSON.stringify([result.note, result.rows.length, result.rows.map((row) => row.kind[0] + row.text).join("\n")]);
       if (rawKey === this.rawKey) return;
