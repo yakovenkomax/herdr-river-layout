@@ -125,7 +125,14 @@ export class DiffView {
     // The form shows while something is picked: lines, or the file (the row above the first line).
     // With a comment being edited, picking moves that comment there.
     this.input = TextareaState.new({ placeholder: "Ask the agent about this file or the selected lines", rows: 3 });
-    this.input.on("submit", (event, cx) => { if (!event?.shift) this.saveComment(cx); });
+    // The textarea breaks the line on every Enter, the plain one too: that break is taken back out.
+    this.input.on("submit", (event, cx) => {
+      if (event?.shift) return;
+
+      const text = this.input.value(), at = this.input.selected_range().start;
+      this.saveComment(cx, text[at - 1] === "\n" ? text.slice(0, at - 1) + text.slice(at) : text);
+    });
+    this.input.on("change", () => { if (!this.selection && this.input.value()) this.input.set_value(""); });
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
 
@@ -416,8 +423,8 @@ export class DiffView {
   }
 
   // An empty message deletes the comment being edited.
-  saveComment(cx) {
-    const target = this.target(), selection = this.selection, body = this.input.value().trim();
+  saveComment(cx, text = this.input.value()) {
+    const target = this.target(), selection = this.selection, body = text.trim();
     if (!target || !selection) return;
 
     const others = commentsOf(target.root).filter((other) => other.id !== this.editingId);
