@@ -126,6 +126,9 @@ export default class Spaces extends View {
     cx.spawn(async () => {
       for (;;) if ((await nextCommand()) === "new-space") await newSpace();
     });
+    // river-changes hides its own block and shows it again, but a mod only starts once its
+    // block has been shown: a block left hidden by the last run is shown here, to start it.
+    run("layout.show", { id: "sidebar-changes" });
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)

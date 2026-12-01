@@ -9,7 +9,7 @@ The repository is laid out like the Herdr app home (`~/.config/herdr-app`), so t
 | Path | What it is | Origin |
 |---|---|---|
 | `layouts/river.json` | the layout | clone of Herdr's `main` |
-| `mods/river-changes` | Changes list, file tabs with diff, comments and highlighting | own |
+| `mods/river-changes` | Local changes list, file tabs with diff, comments and highlighting | own |
 | `mods/river-create-task` | new-task dialog: title, branch, worktree, setup script, agent, terminal | clone of Herdr's `worktree` |
 | `mods/river-close` | close-task and close-project dialog: optionally deletes worktrees and branches, warns about unpushed work | from Herdr's `worktree` |
 | `mods/river-spaces` | sidebar: projects with their tasks and agents; a new project starts in a picked folder | clone of Herdr's `spaces` |
