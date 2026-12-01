@@ -1,17 +1,14 @@
-import { home, spaces, machines, window, shared, setShared, exec, readTextFile } from "herdr";
+import { home, window, exec } from "herdr";
 
-export const SPACES = "multi-root.spaces", RECENT = "multi-root.recent";
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const slashes = path => path.replace(/\\/g, "/");
 export const basename = path => slashes(path).split("/").filter(Boolean).pop() || "/";
 export const dirname = path => { const p = slashes(path); return p.slice(0, p.lastIndexOf("/")) || "/"; };
-export const label = folder => folder.name || basename(folder.path);
 export const joinPath = (dir, name) => `${dir.replace(/[\\/]+$/, "")}/${name}`;
 export const contains = (root, path) => {
   const r = slashes(root).replace(/\/$/, ""), p = slashes(path);
   return p === r || p.startsWith(r + "/");
 };
-export const shortPath = path => path === home() ? "~" : path.startsWith(home() + "/") ? "~" + path.slice(home().length) : path;
 
 export function resolvePath(base, path) {
   path = slashes(path);
@@ -41,56 +38,6 @@ export function rootOf(cwd, folders) {
     if (path && contains(path, cwd) && path.length > length) { match = folder; length = path.length; }
   }
   return match;
-}
-
-export function parseConfig(text, file) {
-  let raw;
-  try { raw = JSON.parse(text); } catch { throw new Error("Invalid workspace JSON"); }
-  if (!raw || !Array.isArray(raw.folders)) throw new Error("The workspace needs a folders array");
-  const folders = [], seen = new Set();
-  for (const item of raw.folders) {
-    const source = typeof item === "string" ? item : item?.path;
-    if (typeof source !== "string" || !source.trim()) throw new Error("Each folder needs a path");
-    if (typeof item === "object" && item.name != null && typeof item.name !== "string") throw new Error("Folder names must be text");
-    const path = resolvePath(dirname(file), source);
-    if (seen.has(path)) continue;
-    seen.add(path);
-    folders.push({ name: typeof item === "object" ? item.name || null : null, path, source });
-  }
-  if (raw.name != null && typeof raw.name !== "string") throw new Error("The workspace name must be text");
-  return { name: raw.name || basename(file).replace(/\.herdr-workspace\.json$/, ""), folders, raw };
-}
-
-export function putShared(key, value) {
-  if (JSON.stringify(shared(key)) !== JSON.stringify(value)) setShared(key, value);
-}
-export function setWorkspace(id, value) { putShared(SPACES, { ...(shared(SPACES) || {}), [id]: value }); }
-export function workspaceOf(id) {
-  const space = spaces().find(s => s.id === id);
-  return space?.machine === null && window()?.platform !== "windows" ? shared(SPACES)?.[id] || null : null;
-}
-export function prune() {
-  if (!machines().some(m => m.name === null && m.layout === "ready")) return;
-  const ids = new Set(spaces().map(s => s.id));
-  const value = shared(SPACES);
-  if (value) putShared(SPACES, Object.fromEntries(Object.entries(value).filter(([id]) => ids.has(id))));
-}
-export async function loadConfig(file) {
-  const text = await readTextFile(file);
-  if (text === null) throw new Error("Workspace file not found");
-  return { ...parseConfig(text, file), text };
-}
-export async function reloadWorkspace(id) {
-  const entry = workspaceOf(id);
-  if (!entry?.file) return null;
-  try {
-    const snapshot = await loadConfig(entry.file);
-    if (workspaceOf(id)?.file === entry.file) setWorkspace(id, { name: snapshot.name, file: entry.file, folders: snapshot.folders });
-    return snapshot;
-  } catch (error) {
-    if (workspaceOf(id)?.file === entry.file) setWorkspace(id, { ...workspaceOf(id), error: error.message || String(error) });
-    throw error;
-  }
 }
 
 export async function describeRoots(folders, on = null) {

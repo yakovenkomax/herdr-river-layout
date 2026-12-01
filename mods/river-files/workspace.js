@@ -1,15 +1,14 @@
 // Lazy tree and read-only preview adapted from Herdr files.
-import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, home, exec, readTextFile, watchFolder, window as appWindow, props, shared, setShared, run, openOverlay, layout, notify } from "herdr";
-import { workspaceOf, describeRoots, reloadWorkspace, dirname, basename, joinPath, label, shortPath, rootOf, relativePath, contains, READ } from "./roots.js";
+import { View, div } from "gpui-kit";
+import { v_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
+import { spaces, panes, focused, home, exec, readTextFile, watchFolder, window as appWindow, props, shared, run, openOverlay, layout, notify } from "herdr";
+import { describeRoots, dirname, basename, joinPath, rootOf, relativePath, contains, READ } from "./roots.js";
 import { captureTarget, installed, REVISION, menuLayout, menuItems } from "./actions.js";
 import { appearance, sourceStyle } from "./appearance.js";
 import { visibleRows, retainClosingRows, TreeView, RowChunk, CHUNK_SIZE, FOLDER_MOTION } from "./tree.js";
-import { metrics, calibrationProbe, viewport, zoom, dialogLayout } from "./metrics.js";
+import { metrics, calibrationProbe, viewport, zoom } from "./metrics.js";
 import { panelWidth, fittedWidth, shouldFit, findNode } from "./fit.js";
 import { dragMove } from "./drag.js";
-import { OPEN_LOCATION, openLocation } from "./preferences.js";
 import { findOpenFile, focusOpenFile, fileViewer } from "./open-files.js";
 import { FileSearch } from "./search.js";
 
@@ -45,8 +44,7 @@ export function location(previous) {
   const terminalCwd = panes().find(p => p.cwd && space?.tabs.some(tab => tab.id === p.tab))?.cwd;
   const cwd = ownFolder || (f?.space === space?.id ? pane?.cwd || f?.cwd || (preview && previous?.space === space.id ? previous.cwd : null) : null) || terminalCwd || space?.folder;
   const on = f && space && f.space === space.id && f.pane === null && f.terminal ? (f.terminal.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  const entry = workspaceOf(space?.id);
-  return { space: space?.id, cwd, on, entry, key: entry ? JSON.stringify([space.id, entry.folders]) : JSON.stringify([space?.id, cwd, on]) };
+  return { space: space?.id, cwd, on, key: JSON.stringify([space?.id, cwd, on]) };
 }
 
 export async function directory(path, on, limit = PER_FOLDER) {
@@ -67,6 +65,8 @@ export async function directory(path, on, limit = PER_FOLDER) {
 }
 
 const VIEWS = "river.views";
+// river-tabs stamps this with the time of the find-files key.
+const FOCUS_SEARCH = "river-files.focus-search";
 
 export class FilesPanel extends View {
   location() {
@@ -117,23 +117,6 @@ export class FilesPanel extends View {
       if (changes.paths.size || changes.git) this.refresh(cx, changes);
     });
   }
-  watchConfig(id, file, cx) {
-    const token = file ? `${id}:${file}` : null;
-    if (this.configWatch === token) return;
-    this.configWatch = token;
-    if (!file) return;
-    cx.spawn(async cx => {
-      try {
-        await reloadWorkspace(id).catch(() => null);
-        cx.notify();
-        while (this.configWatch === token) {
-          const paths = await watchFolder(dirname(file));
-          if (this.configWatch !== token) return;
-          if (paths.some(path => path === file || path.replace(/^\/private\/tmp\//, "/tmp/") === file)) { await reloadWorkspace(id).catch(() => null); this.refresh(cx, { describe: true }); }
-        }
-      } catch { if (this.configWatch === token) this.configWatch = null; }
-    });
-  }
   current(context, loc = this.location()) { return this.context === context && (this.role === "preview" ? context !== null : loc.key === context); }
   dropFolder(path) {
     this.entryCount -= this.entries.get(path)?.length || 0;
@@ -167,29 +150,28 @@ export class FilesPanel extends View {
     if (context === this.context && (shared("river.closing") ?? []).some(top => loc.cwd === top || String(loc.cwd ?? "").startsWith(`${top}/`))) return;
     const changedContext = context !== this.context;
     if (context !== this.context) {
-      this.context = context; this.spaceId = loc.space; this.root = loc.cwd; this.on = loc.on; this.workspace = loc.entry;
-      this.entries = new Map(); this.folders = new Set(loc.entry ? loc.entry.folders.map(f => f.path) : loc.cwd ? [loc.cwd] : []);
-      this.pending = new Map(); this.marks = {}; this.rootInfo = null; this.watches.clear(); this.show(null); this.error = null; this.loading = null;
+      this.context = context; this.spaceId = loc.space; this.root = loc.cwd; this.on = loc.on;
+      this.entries = new Map(); this.folders = new Set(loc.cwd ? [loc.cwd] : []);
+      this.pending = new Map(); this.marks = {}; this.rootInfo = null; this.watches.clear(); this.openRequest = null; this.error = null; this.loading = null;
       this.generation = {}; this.entryCount = 0; this.limits.clear(); this.gitCache.clear(); this.changedPaths = new Set(); this.changeTimer = false; this.gitTimer = null;
       this.refreshAgain = null; this.treeVersion++; this.selectedFile = null;
       this.closingKeys = new Set(); this.exitTimer = null; this.fresh = new Set(); this.revealPath = null;
       this.manualWidthSpace = null; this.lastRequestedWidth = null; this.resizePending = null; this.fitSignature = null; this.fitCause = "user";
     }
     if (changedContext || this.search.active && (!options.paths || options.paths.size || options.search)) this.search.refresh(cx);
-    this.watchConfig(loc.space, loc.entry?.file, cx);
     if (this.loading === context) {
       const queued = this.refreshAgain;
       this.refreshAgain = !queued || !queued.paths || !options.paths ? { ...options, paths: undefined } : { ...options, paths: new Set([...queued.paths, ...options.paths]) };
       return;
     }
-    this.syncTree(cx, loc);
-    if (!loc.cwd && !loc.entry) return;
+    this.syncTree(cx);
+    if (!loc.cwd) return;
     const generation = this.generation, before = this.treeVersion, oldError = this.error, oldLimited = this.limited;
     this.loading = context; this.refreshAgain = null;
     cx.spawn(async cx => {
       try {
-        const roots = !this.rootInfo || options.describe || (options.recover && this.rootInfo.some(root => !root.exists))
-          ? await describeRoots(loc.entry?.folders || [{ path: loc.cwd }], loc.on) : this.rootInfo;
+        const roots = !this.rootInfo || (options.recover && this.rootInfo.some(root => !root.exists))
+          ? await describeRoots([{ path: loc.cwd }], loc.on) : this.rootInfo;
         if (!this.current(context) || generation !== this.generation) return;
         if (!same(roots, this.rootInfo)) this.treeVersion++;
         this.rootInfo = roots;
@@ -237,7 +219,6 @@ export class FilesPanel extends View {
         if (!same(this.marks, marks)) { this.marks = marks; this.treeVersion++; }
         if (listing) this.error = readError;
         for (const root of roots) if (root.exists) this.watch(root.path, cx);
-        if (this.file) this.show(this.file, cx);
       } catch (error) { if (this.current(context) && generation === this.generation) this.error = error.message || String(error); }
       finally {
         if (generation === this.generation && this.loading === context) {
@@ -255,7 +236,7 @@ export class FilesPanel extends View {
     const file = request.path;
     if ((request.on ?? null) !== (this.on ?? null) || this.search?.active) return;
 
-    const roots = this.rootInfo || this.workspace?.folders || (this.root ? [{ path: this.root }] : []);
+    const roots = this.rootInfo || (this.root ? [{ path: this.root }] : []);
     const root = roots.find(candidate => contains(candidate.path, file))?.path;
     if (!root) return;
 
@@ -307,30 +288,19 @@ export class FilesPanel extends View {
   openFile(path, root, cx) {
     this.selectedFile = path; this.treeVersion++; this.syncTree(cx);
     const request = this.openRequest = {};
-    const stack = props()?.previewStack, context = this.context, space = this.spaceId, on = this.on;
-    const destination = openLocation(shared(OPEN_LOCATION)), pane = focused()?.pane;
+    const context = this.context, space = this.spaceId, on = this.on;
     cx.spawn(async cx => {
       try {
         const existing = await findOpenFile(path, on, space);
         if (!this.current(context) || this.openRequest !== request) return;
         if (existing) { focusOpenFile(existing); return; }
-        if (destination === "pane" && !pane) {
-          notify({ title: "Select a center pane before opening a file", level: "info" });
-          return;
-        }
-        const editor = (destination !== "internal" || stack) && await installed("preview-plus").catch(() => false);
+        // Local change: the file viewer named in shared state comes first.
+        const viewer = fileViewer();
+        const editor = !viewer && await installed("preview-plus").catch(() => false);
         if (!this.current(context) || this.openRequest !== request) return;
-        if (destination !== "internal") {
-          // Local change: the file viewer named in shared state comes first.
-          const viewer = fileViewer();
-          const mod = viewer || (editor ? "preview-plus" : "river-files");
-          const previewProps = viewer ? { role: "file", file: path, root, on } : { file: path, root, on, ...(editor ? {} : { role: "preview" }) };
-          if (destination === "tab") run("tab.new", { space, name: basename(path), mod, props: previewProps });
-          else run("pane.split", { pane, direction: "right", mod, props: previewProps });
-        } else if (editor) {
-          setShared("preview-plus.target", { ...(shared("preview-plus.target") || {}), [space]: { file: path, root, on } });
-          run("layout.select", { stack, child: "preview-plus" });
-        } else this.show(path, cx);
+        const mod = viewer || (editor ? "preview-plus" : "river-files");
+        const previewProps = viewer ? { role: "file", file: path, root, on } : { file: path, root, on, ...(editor ? {} : { role: "preview" }) };
+        run("tab.new", { space, name: basename(path), mod, props: previewProps });
       } catch {
         if (this.current(context) && this.openRequest === request) notify({ title: "Cannot check open files. Try again.", level: "error" });
       }
@@ -392,11 +362,9 @@ export class FilesPanel extends View {
     const target = this.target(path, kind, root), geometry = menuLayout(menuItems(target), "", metrics(), viewport(), event.position, zoom());
     openOverlay({ mod: "river-files", kind: "popup", ...geometry, props: { role: "menu", target, geometry, pointer: event.position } });
   }
-  syncTree(cx, loc = this.location()) {
-    const roots = this.rootInfo || this.workspace?.folders || [];
-    this.activeRoot = rootOf(loc.cwd, roots)?.path;
+  syncTree(cx) {
     const look = appearance(), lookKey = JSON.stringify(look), lookChanged = this.lookKey !== lookKey;
-    const signature = JSON.stringify([this.treeVersion, this.activeRoot, look]);
+    const signature = JSON.stringify([this.treeVersion, look]);
     if (signature === this.treeSignature) return;
     this.treeSignature = signature;
     this.look = look;
@@ -426,21 +394,20 @@ export class FilesPanel extends View {
     if (lookChanged || chunks.length !== previous.length || chunks.some((chunk, i) => chunk !== previous[i])) this.treeView.set_props({ chunks: chunks.map(chunk => chunk.entity), panel: this, look });
     this.scheduleFit(cx, this.fitCause || "background"); this.fitCause = "background";
   }
-  panelTitle() { const cwd = this.location().cwd || this.root; return cwd ? basename(cwd) : "Files"; }
   scheduleFit(cx, cause = "background") {
     const fit = props()?.fit;
-    if (!fit?.node || this.file) return;
-    const signature = JSON.stringify([this.treeVersion, this.panelTitle(), metrics(), viewport(), zoom(), fit]);
+    if (!fit?.node) return;
+    const signature = JSON.stringify([this.treeVersion, metrics(), viewport(), zoom(), fit]);
     if (signature === this.fitSignature && cause !== "user") return;
     this.fitSignature = signature;
     const token = { context: this.context, cause: cause === "user" || this.fitTimer?.cause === "user" ? "user" : "background" };
     this.fitTimer = token;
     cx.timer.after(250, cx => {
-      if (this.fitTimer !== token || token.context !== this.context || this.file || !this.visible || this.manualWidthSpace === this.spaceId) return;
+      if (this.fitTimer !== token || token.context !== this.context || !this.visible || this.manualWidthSpace === this.spaceId) return;
       this.fitTimer = null;
       const tree = layout();
       if (!findNode(tree, fit.node)) return;
-      const desired = fittedWidth(panelWidth(this.rowModel || [], this.panelTitle(), metrics()), fit, tree, viewport(), zoom());
+      const desired = fittedWidth(panelWidth(this.rowModel || [], metrics()), fit, tree, viewport(), zoom());
       if (!shouldFit(desired, this.panelSize.width / zoom(), token.cause)) return;
       this.lastRequestedWidth = desired; this.resizePending = token;
       run("layout.resize", { id: fit.node, px: desired });
@@ -465,8 +432,7 @@ export class FilesPanel extends View {
       this.syncPending = false;
       const loc = this.location(), revision = shared(REVISION);
       if (loc.key !== this.context || this.revision !== revision) { this.revision = revision; this.refresh(cx); }
-      else this.syncTree(cx, loc);
-      if (this.code && this.previewStyle !== JSON.stringify(sourceStyle())) { this.updatePreview(); cx.notify(); }
+      else this.syncTree(cx);
     });
   }
   renderPanel(cx) {
@@ -481,14 +447,15 @@ export class FilesPanel extends View {
       this.revealedKey = frontKey;
       cx.timer.after(0, cx => cx.spawn(async cx => this.revealFile({ path: front.file, on: front.on ?? null }, cx)));
     }
+    const focusRequest = shared(FOCUS_SEARCH) ?? null;
+    if (focusRequest !== this.focusRequest) {
+      const stale = this.focusRequest === undefined && Date.now() - focusRequest > 2000;
+      this.focusRequest = focusRequest;
+      if (focusRequest && !stale) this.search.input.focus();
+    }
     this.scheduleFit(cx);
-    const activeRoot = rootOf(loc.cwd, this.rootInfo || this.workspace?.folders || [])?.path;
     const look = appearance(), { colors: t, font } = look;
-    if (loc.key !== this.context || this.revision !== shared(REVISION) || activeRoot !== this.activeRoot || this.treeSignature !== JSON.stringify([this.treeVersion, activeRoot, look]) || this.code && this.previewStyle !== JSON.stringify(sourceStyle())) this.scheduleSync(cx);
-    const entry = workspaceOf(this.spaceId), roots = this.rootInfo || entry?.folders || [];
-    const fileRoot = this.file ? rootOf(this.file, roots) : null;
-    const add = Boolean(this.root || entry?.folders.length) && this.on === null && appWindow().platform !== "windows";
-    const title = this.file ? fileRoot ? `${label(fileRoot)}/${relativePath(fileRoot.path, this.file)}` : relativePath(this.root, this.file) : entry?.name || (this.root ? label({ path: this.root }) : "");
+    if (loc.key !== this.context || this.revision !== shared(REVISION) || this.treeSignature !== JSON.stringify([this.treeVersion, look])) this.scheduleSync(cx);
     return v_flex().id("river-files").size_full().min_w(0).min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).font_family(font).text_size(13)
       .on_size_change((size, cx) => this.panelResized(size, cx))
       .on_mouse_down("left", event => { if (event.bounds) this.panelBounds = event.bounds; })
@@ -499,35 +466,11 @@ export class FilesPanel extends View {
       })
       .on_mouse_move((event, cx) => dragMove(this, event, cx))
       .child(calibrationProbe(cx => { this.scheduleFit(cx); cx.notify(); }))
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().bg(t.background).border_b_1().border_color(t.border)
-        .when(Boolean(this.file), el => el.child(h_flex().id("files-back").size(24).items_center().justify_center().rounded(6).cursor_default().role("button").accessibility_label("Back to files").tooltip("Back to files").text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.bg(t.selected).text_color(t.foreground))
-          .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-          .on_click((_event, cx) => { cx.stop_propagation(); this.show(null, cx); cx.notify(); }).child(svg("mods/river-files/icons/arrow-left.svg").size(14))))
-        .child(div().id("files-title").flex_1().min_w(0).truncate().font_semibold().tooltip(loc.cwd || this.root || "").child(this.panelTitle()))
-        .child(h_flex().id("add-folder").size(24).items_center().justify_center().rounded(6).cursor_default().text_color(add ? t.muted : t.dim).role("button").accessibility_label("Add folder").tooltip("Add folder…").disabled(!add)
-          .when(add, el => el.hover(s => s.bg(t.hover).text_color(t.foreground)).active(s => s.bg(t.selected).text_color(t.foreground)).on_mouse_down("left", (_event, cx) => cx.stop_propagation())).on_click((_event, cx) => {
-            if (!add) return;
-            const root = entry?.folders[0]?.path || this.root;
-            const target = this.target(root, "root", root);
-            openOverlay({ mod: "river-files", kind: "dialog", modal: true, ...dialogLayout("add-root", target), props: { role: "dialog", action: "add-root", target } });
-            cx.stop_propagation();
-          }).child(svg("mods/river-files/icons/plus.svg").size(14)))
-        .when(Boolean(this.file), el => el.child(div().max_w(140).truncate().text_size(12).text_color(t.dim).tooltip(this.file).child(title)))
-        .child(h_flex().id("files-settings").size(24).flex_none().items_center().justify_center().rounded(6).cursor_default().role("button").accessibility_label("Files settings").tooltip("Files settings").text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-          .on_click((_event, cx) => {
-            cx.stop_propagation();
-            openOverlay({ mod: "river-files", kind: "dialog", modal: true, width: 360, height: 264, props: { role: "settings" } });
-          }).child(svg("mods/river-files/icons/settings.svg").size(14))))
-      .when(Boolean(entry?.error), el => el.child(div().px(14).py(8).text_size(12).text_color(t.ansi1).child(entry.error)))
-      .when(!this.file, el => el.child(this.search.renderInput(t)).child(this.search.active ? this.search.renderResults(t) : this.treeView))
-      .when(Boolean(this.file), el => el.child(v_flex().id("files-preview").flex_1().min_h(0)
-        .child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(12).text_color(t.muted)
-          .when(!this.fileError, el => el.loop("opacity", { from: 0.5, to: 1, period: 1200, easing: "ease-out" })).child(this.fileError || "Loading file…"))));
+      .child(this.search.renderInput(t)).child(this.search.active ? this.search.renderResults(t) : this.treeView);
   }
   close() {
     this.context = null; this.generation = {}; this.pending = new Map(); this.previewRequest = null; this.openRequest = null; this.fitTimer = null; this.exitTimer = null;
-    this.watches?.clear(); this.configWatch = null; this.code?.release(); this.treeView?.release(); for (const chunk of this.chunks || []) chunk.entity.release();
+    this.watches?.clear(); this.code?.release(); this.treeView?.release(); for (const chunk of this.chunks || []) chunk.entity.release();
     this.search?.close();
   }
 }

@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
 import { exec } from "herdr";
-import { basename, joinPath, label, shortPath } from "./roots.js";
+import { basename, joinPath } from "./roots.js";
 
 export const SEARCH_LIMIT = 200;
 export const pathTerms = query => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -60,15 +60,10 @@ export async function searchFiles(roots, on, query, list, current = () => true) 
   return current() ? { results, errors, failures, truncated } : null;
 }
 
-export function rootContexts(roots) {
-  const names = roots.map(label);
-  return new Map(roots.map((root, i) => [root.path, names.filter(name => name === names[i]).length > 1 ? shortPath(root.path) : names[i]]));
-}
-
 export class FileSearch {
   constructor(panel, list, cx) {
     this.panel = panel; this.list = list; this.query = ""; this.results = []; this.errors = []; this.failures = 0; this.at = 0;
-    this.input = InputState.new({ placeholder: "Find files by path" });
+    this.input = InputState.new({ placeholder: "Find files" });
     this.handle = cx.focus_handle();
     this.scroll = VirtualListScrollHandle.new();
     this.input.on("change", (_event, cx) => this.setQuery(this.input.value(), cx));
@@ -86,7 +81,7 @@ export class FileSearch {
     if (!force && this.busy && this.context === this.panel.context) return;
     const request = this.request = {}, panel = this.panel, context = panel.context;
     this.context = context; this.results = []; this.errors = []; this.failures = 0; this.truncated = false; this.at = 0;
-    this.roots = (panel.workspace?.folders || (panel.root ? [{ path: panel.root }] : [])).map(root => ({ ...root }));
+    this.roots = panel.root ? [{ path: panel.root }] : [];
     this.on = panel.on; this.busy = this.active && this.roots.length > 0;
     cx.notify();
     if (!this.busy) return;
@@ -119,14 +114,16 @@ export class FileSearch {
     }
   }
   renderInput(t) {
-    return h_flex().id("files-search-bar").flex_none().min_w(0).px(8).py(6).gap(6).items_center()
+    return h_flex().id("files-search-bar").flex_none().min_w(0).px(8).pt(8).pb(6).gap(6).items_center()
       .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
-      .child(Input.new(this.input).id("files-search-input").flex_1().min_w(0).h(30).px(8).text_size(13).text_color(t.foreground).bg(t.background).border(0.5).border_color(t.input).rounded(6).accessibility_label("Find files by path"))
+      .child(h_flex().flex_1().min_w(0).h(30).px(8).gap(6).items_center().bg(t.background).border(0.5).border_color(t.input).rounded(6)
+        .child(Input.new(this.input).id("files-search-input").flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground).accessibility_label("Find files"))
+        .when(!this.query, el => el.child(div().id("files-search-key").flex_none().text_size(12).text_color(t.dim).child("⇧⌘O"))))
       .when(Boolean(this.query), el => el.child(div().id("files-search-clear").px(6).h(30).flex().items_center().text_size(12).text_color(t.muted).cursor_default().rounded(6).role("button").accessibility_label("Clear file search").hover(s => s.bg(t.hover))
         .on_click((_event, cx) => { cx.stop_propagation(); this.clear(cx); this.input.focus(); }).child("Clear")));
   }
   renderResults(t) {
-    const results = this.results, selected = results[this.at]?.key, labels = rootContexts(this.roots || []), multiple = labels.size > 1;
+    const results = this.results, selected = results[this.at]?.key;
     const status = this.busy ? "Searching…" : !this.roots?.length ? "No folder" : this.truncated ? `${SEARCH_LIMIT}+ results. Refine search.`
       : `${results.length} ${results.length === 1 ? "result" : "results"}`;
     return v_flex().id("files-search").flex_1().min_h(0).min_w(0)
@@ -141,7 +138,7 @@ export class FileSearch {
             .child(svg("mods/river-files/icons/file.svg").size(14).flex_none().text_color(t.muted))
             .child(v_flex().flex_1().min_w(0)
               .child(div().truncate().text_size(13).child(basename(result.path)))
-              .child(div().truncate().text_size(12).text_color(t.muted).child(`${multiple ? labels.get(result.root) + " / " : ""}${result.relative}`)))))
+              .child(div().truncate().text_size(12).text_color(t.muted).child(result.relative)))))
           .size_full().track_scroll(this.scroll).on_item_click((key, cx) => this.open(key, cx)))
         .child(Scrollbar.vertical("files-search-results").absolute().inset_0())));
   }

@@ -1,14 +1,12 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { props, shared, setShared, run, openOverlay, closeOverlay, pickFolder, window as appWindow } from "herdr";
+import { props, setShared, run, openOverlay, closeOverlay, window as appWindow } from "herdr";
 import { FilesPanel } from "./workspace.js";
-import { prune, basename, relativePath } from "./roots.js";
-import { workspaceSnapshot, changeRoots } from "./config.js";
+import { basename, relativePath } from "./roots.js";
 import { appearance } from "./appearance.js";
-import { CLIPBOARD, menuItems, menuLayout, ensureTarget, insertReference, paste, createEntry, renameEntry, trashEntry, reveal, changed } from "./actions.js";
+import { CLIPBOARD, menuItems, menuLayout, ensureTarget, insertReference, paste, createEntry, renameEntry, trashEntry, reveal } from "./actions.js";
 import { TITLES, metrics, viewport, zoom, dialogLayout } from "./metrics.js";
 import { renderDrag } from "./drag.js";
-import { OPEN_LOCATION, OPEN_OPTIONS, openLocation } from "./preferences.js";
 
 const NAME_ACTIONS = new Set(["new-file", "new-folder", "rename"]);
 
@@ -19,9 +17,7 @@ export default class FilesPlus extends FilesPanel {
     if (!this.role) { this.initPanel(cx); return; }
     if (this.role === "preview") { this.initPreview(cx); return; }
     this.handle = cx.focus_handle();
-    if (this.role === "settings") {
-      this.handle.focus();
-    } else if (this.role === "menu") {
+    if (this.role === "menu") {
       this.error = p.error; this.menuLook = JSON.stringify(appearance());
       this.geometry = p.geometry || menuLayout(menuItems(this.targetEntry), this.error, metrics(), viewport(), p.pointer, zoom());
       this.at = menuItems(this.targetEntry).findIndex(item => item.enabled);
@@ -37,14 +33,6 @@ export default class FilesPlus extends FilesPanel {
         this.input.on("submit", (_event, cx) => this.submit(cx));
         this.input.focus();
       } else this.handle.focus();
-      if (this.action === "add-root" || this.action === "remove-root") {
-        this.preparing = true;
-        cx.spawn(async cx => {
-          try { this.captured = await workspaceSnapshot(this.targetEntry); }
-          catch (error) { this.error = error.message || String(error); }
-          this.preparing = false; cx.notify();
-        });
-      }
     }
   }
   openDialog(action, cx) {
@@ -85,7 +73,7 @@ export default class FilesPlus extends FilesPanel {
     closeOverlay(p.overlay);
   }
   submit(cx) {
-    if (this.busy || this.preparing || ((this.action === "add-root" || this.action === "remove-root") && !this.captured)) return;
+    if (this.busy) return;
     this.busy = true; this.error = null; cx.notify();
     cx.spawn(async cx => {
       try {
@@ -93,10 +81,6 @@ export default class FilesPlus extends FilesPanel {
         if (action === "new-file" || action === "new-folder") await createEntry(target, action === "new-file" ? "file" : "dir", name);
         else if (action === "rename") await renameEntry(target, name);
         else if (action === "trash") await trashEntry(target);
-        else if (action === "add-root") {
-          const picked = await pickFolder({ prompt: "Add" });
-          if (await changeRoots(target, action, picked, this.captured)) changed();
-        } else if (action === "remove-root") { if (await changeRoots(target, action, null, this.captured)) changed(); }
         closeOverlay(props().overlay);
       } catch (error) { this.error = error.message || String(error); this.busy = false; cx.notify(); }
     });
@@ -128,8 +112,7 @@ export default class FilesPlus extends FilesPanel {
   }
   renderDialog(cx) {
     const { colors: t, font } = appearance(), action = this.action, target = this.targetEntry;
-    const rootAction = action === "add-root" || action === "remove-root";
-    const enabled = !this.busy && !this.preparing && (!this.input || Boolean(this.input.value().trim())) && (!rootAction || Boolean(this.captured));
+    const enabled = !this.busy && (!this.input || Boolean(this.input.value().trim()));
     const fill = action === "trash" ? t.ansi1 : t.solid, ink = action === "trash" ? t.background : t.solid_foreground;
     const button = (id, text, primary, active, fn) => h_flex().id(id).h(32).px(14).items_center().justify_center().rounded(8).border_1().border_color(primary && active ? fill : t.input).font_medium().cursor_default().role("button").accessibility_label(text).disabled(!active)
       .bg(primary && active ? fill : t.raised).text_color(!active ? t.dim : primary ? ink : t.foreground)
@@ -147,41 +130,17 @@ export default class FilesPlus extends FilesPanel {
       .child(div().text_size(12).text_color(t.muted).truncate().child(target.path))
       .when(Boolean(this.input), el => el.child(Input.new(this.input).h(36).px(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_color(t.foreground).accessibility_label("Name")))
       .when(action === "trash", el => el.child(div().child(target.on === null && appWindow().platform === "macos" ? `Move “${basename(target.path)}” to Trash?` : `Permanently delete “${basename(target.path)}”? This cannot be undone.`)))
-      .when(action === "remove-root", el => el.child(div().child("Remove this folder from the workspace? Files on disk are kept.")))
-      .when(Boolean(this.error) || this.preparing, el => el.child(div().text_size(12).text_color(this.error ? t.ansi1 : t.muted).child(this.error || "Loading workspace…")))
+      .when(Boolean(this.error), el => el.child(div().text_size(12).text_color(t.ansi1).child(this.error)))
       .child(div().flex_1())
       .child(h_flex().justify_end().gap(8)
         .child(button("dialog-cancel", "Cancel", false, !this.busy, () => closeOverlay(props().overlay)))
-        .child(button("dialog-submit", this.busy ? "Working…" : action === "add-root" ? "Choose folder…" : action === "trash" ? target.on === null && appWindow().platform === "macos" ? "Move to Trash" : "Delete" : action === "remove-root" ? "Remove" : action === "rename" ? "Rename" : "Create", true, enabled, cx => this.submit(cx))));
-  }
-  renderSettings() {
-    const { colors: t, font } = appearance(), selected = openLocation(shared(OPEN_LOCATION));
-    return v_flex().id("files-settings-dialog").track_focus(this.handle).size_full().p(18).gap(12).bg(t.popover).text_color(t.foreground).font_family(font).text_size(13)
-      .on_key_down((event, cx) => {
-        if (event.key === "escape") closeOverlay(props().overlay);
-        else if (["up", "down"].includes(event.key)) {
-          const index = OPEN_OPTIONS.findIndex(option => option.value === selected);
-          setShared(OPEN_LOCATION, OPEN_OPTIONS[(index + (event.key === "down" ? 1 : 2)) % 3].value);
-        } else return;
-        cx.stop_propagation(); cx.notify();
-      })
-      .child(div().text_size(15).font_semibold().child("Files settings"))
-      .child(div().text_color(t.muted).child("Open files in"))
-      .child(v_flex().gap(4).role("radio_group").accessibility_label("Open files in").children(OPEN_OPTIONS.map(option =>
-        h_flex().id(`open-${option.value}`).h(32).px(10).gap(10).items_center().rounded(6).cursor_default().role("radio_button").checked(selected === option.value).accessibility_label(option.label)
-          .bg(selected === option.value ? t.selected : t.popover).hover(s => s.bg(t.hover))
-          .on_click((_event, cx) => { setShared(OPEN_LOCATION, option.value); cx.stop_propagation(); cx.notify(); })
-          .child(div().w(14).child(selected === option.value ? "●" : "○")).child(option.label))))
-      .child(h_flex().justify_end().child(div().id("settings-done").px(12).h(28).flex().items_center().rounded(6).role("button").accessibility_label("Done").cursor_default().hover(s => s.bg(t.hover))
-        .on_click(() => closeOverlay(props().overlay)).child("Done")));
+        .child(button("dialog-submit", this.busy ? "Working…" : action === "trash" ? target.on === null && appWindow().platform === "macos" ? "Move to Trash" : "Delete" : action === "rename" ? "Rename" : "Create", true, enabled, cx => this.submit(cx))));
   }
   render(cx) {
     if (this.role === "preview") return this.renderPreview(cx);
-    if (this.role === "settings") return this.renderSettings(cx);
     if (this.role === "drag") return renderDrag(this, cx);
     if (this.role === "menu") return this.renderMenu(cx);
     if (this.role === "dialog") return this.renderDialog(cx);
-    prune();
     return this.renderPanel(cx);
   }
   close() { this.input?.release(); super.close(); }

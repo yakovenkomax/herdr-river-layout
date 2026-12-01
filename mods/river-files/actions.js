@@ -1,5 +1,5 @@
 import { exec, focused, panes, spaces, window, home, appHome, readTextFile, shared, setShared, run } from "herdr";
-import { basename, dirname, joinPath, contains, relativePath, workspaceOf } from "./roots.js";
+import { basename, dirname, joinPath, contains, relativePath } from "./roots.js";
 import { textWidth } from "./metrics.js";
 
 export function menuLayout(items, statusText, metrics, viewport, pointer, zoom = 1) {
@@ -128,7 +128,7 @@ export async function createEntry(target, kind, name) {
 
 export async function renameEntry(target, name) {
   ensureTarget(target); validateName(name);
-  if (target.kind === "root") throw new Error("Workspace roots cannot be renamed here");
+  if (target.path === target.root) throw new Error("The root folder cannot be renamed here");
   if (name === basename(target.path)) return target.path;
   const path = joinPath(dirname(target.path), name);
   if (await exists(path, target.on)) throw new Error("An entry with this name already exists");
@@ -140,7 +140,7 @@ export async function renameEntry(target, name) {
 
 export async function trashEntry(target) {
   ensureTarget(target);
-  if (target.kind === "root" || target.path === target.root || /^[a-z]?:?\/$/i.test(target.path)) throw new Error("Workspace roots cannot be removed here");
+  if (target.path === target.root || /^[a-z]?:?\/$/i.test(target.path)) throw new Error("The root folder cannot be removed here");
   if (!target.on && window().platform === "macos") {
     const trash = joinPath(home(), ".Trash");
     await checked("mkdir", ["-p", trash], null);
@@ -160,7 +160,7 @@ export async function reveal(target) {
 }
 export async function installed(name) { return await readTextFile(joinPath(appHome(), `mods/${name}/mod.json`)) !== null; }
 export function menuItems(target) {
-  const clip = shared(CLIPBOARD), root = target.kind === "root" || target.path === target.root;
+  const clip = shared(CLIPBOARD), root = target.path === target.root;
   return [
     { id: "agent", label: "Add to agent (@)", enabled: Boolean(target.active?.terminal) },
     { id: "copy", label: "Copy", enabled: true },
@@ -172,9 +172,6 @@ export function menuItems(target) {
     { id: "new-folder", label: "New folder…", enabled: true },
     { id: "rename", label: "Rename…", enabled: !root },
     { id: "trash", label: "Move to Trash…", enabled: !root, danger: true },
-    ...(root ? [
-      { id: "new-here", label: "New terminal here", enabled: true, group: true },
-      { id: "remove-root", label: "Remove from workspace", enabled: (workspaceOf(target.space)?.folders.length || 0) > 1 }
-    ] : [])
+    ...(root ? [{ id: "new-here", label: "New terminal here", enabled: true, group: true }] : [])
   ];
 }
