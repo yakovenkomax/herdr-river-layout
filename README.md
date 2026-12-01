@@ -17,7 +17,7 @@ The repository is laid out like the Herdr app home (`~/.config/herdr-app`), so t
 | `mods/river-tabs` | tab bar | tab bar of herdr-annotator by jakub-tucek, itself from Herdr's `tabs` |
 | `mods/river-pane` | pane title bar | clone of Herdr's `pane` |
 | `mods/river-chrome` | top bar | clone of Herdr's `workspace-chrome` |
-| `mods/river-files` | Project panel (file tree) | Files Plus by linziyanleo, edited |
+| `mods/river-files` | File tree panel | Herdr's `files`, with parts of Files Plus by linziyanleo |
 | `mods/river-find` | Find in Files dialog | Find in Files by napalmpapalam, edited |
 | `keys.json` | key bindings to merge into the one in the Herdr app home | own |
 | `programs.json` | program looks to merge into the one in the Herdr app home: Claude as an orange asterisk (the icon is in `mods/river-spaces/icons`) | own |

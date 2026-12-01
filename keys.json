@@ -6,6 +6,7 @@
 	},
 	"layout:river": {
 		"cmd-w": "river-tabs.close-tab",
-		"cmd-shift-w": "river-tabs.close-pane"
+		"cmd-shift-w": "river-tabs.close-pane",
+		"cmd-shift-o": "river-tabs.find-files"
 	}
 }

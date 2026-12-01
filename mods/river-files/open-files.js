@@ -1,9 +1,9 @@
 import { exec, panes, spaces, window, run, shared } from "herdr";
-import { resolvePath } from "./roots.js";
+import { resolvePath } from "./paths.js";
 
-// Local change: files open in the mod named by the shared "river.viewer", when one is set.
+// Files open in the mod named by the shared "river.viewer", when one is set.
 export const fileViewer = () => shared("river.viewer") || null;
-const viewer = mod => mod === "river-files" || mod === "preview-plus" || mod === fileViewer();
+const viewer = mod => mod === "river-files" || mod === fileViewer();
 const pathKey = (path, on) => {
   if (!on && window().platform === "windows") {
     const normalized = resolvePath("/", path);

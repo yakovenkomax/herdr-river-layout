@@ -1,8 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { joinPath, label, shortPath } from "./roots.js";
+import { joinPath } from "./paths.js";
 
-// Local change: small chunks, so scrolling one into view (a reveal) shows the row asked for.
+// Small chunks, so scrolling one into view (a reveal) shows the row asked for.
 export const CHUNK_SIZE = 20;
 export const FOLDER_MOTION = { duration: 250, easing: "ease-out" };
 
@@ -33,13 +33,7 @@ export function visibleRows(state) {
       if (entry.dir && open) walk(path, root, depth + 1);
     }
   };
-  if (state.workspace) for (const folder of state.rootInfo || state.workspace.folders) {
-    const path = folder.path, open = state.folders.has(path), missing = folder.exists === false;
-    out.push({ key: `root-${path}`, id: `root-${path}`, path, root: path, depth: 0, kind: "root", name: label(folder),
-      detail: missing ? "Not found" : shortPath(path), open, missing, selected: path === state.activeRoot });
-    if (open && !missing) walk(path, path, 1);
-  }
-  else if (state.root) walk(state.root, state.root, 0);
+  if (state.root) walk(state.root, state.root, 0);
   else status("no-folder", "No folder");
   if (state.error) status("tree-error", state.error, 0, true);
   if (state.limited) status("tree-limit", "File list limited to 500 entries per folder and 5,000 total");
@@ -79,16 +73,14 @@ export class RowChunk extends View {
         .when(entering, el => el.on_size_change((_size, cx) => this.reveal(row.key, cx)))
         .opacity(hidden ? 0 : 1).transition("height", FOLDER_MOTION).transition("opacity", FOLDER_MOTION)
         .when(row.selected, el => el.bg(t.selected)).when(!row.leaving, el => el.hover(s => s.bg(t.hover)))
-        .on_mouse_down("left", (event) => { if (row.leaving) return; panel.suppressClick = false; panel.dragCandidate = { target: panel.target(row.path, row.kind, row.root), start: event.position }; })
         .on_click((_event, cx) => {
-          if (row.leaving || panel.suppressClick) { panel.suppressClick = false; cx.stop_propagation(); return; }
-          if (!row.missing) panel.clickedRow = row;
+          if (row.leaving) { cx.stop_propagation(); return; }
+          panel.clickedRow = row;
         })
         .on_mouse_down("right", (event, cx) => { if (row.leaving) cx.stop_propagation(); else panel.menu(row.path, row.kind, row.root, event, cx); })
         .child(folder ? svg(`mods/river-files/icons/chevron-${row.open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.muted) : div().w(12).flex_none())
         .child(svg(`mods/river-files/icons/${folder ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().min_w(0).truncate().when(!row.detail, el => el.flex_1()).child(row.name))
-        .when(Boolean(row.detail), el => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(row.detail)))
+        .child(div().flex_1().min_w(0).truncate().child(row.name))
         .when(Boolean(row.mark), el => el.child(div().text_size(12).text_color(row.mark === "A" ? t.ansi2 : row.mark === "D" || row.mark === "U" ? t.ansi1 : t.ansi3).child(row.mark)));
     }));
   }
@@ -100,7 +92,7 @@ export class TreeView extends View {
   render() {
     const { chunks, panel, look } = this.data;
     return v_flex().id("files-tree").w_full().min_w(0).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(panel.treeScroll).p(6)
-      .on_mouse_down("right", (event, cx) => { if (!panel.workspace && panel.root) panel.menu(panel.root, "dir", panel.root, event, cx); })
+      .on_mouse_down("right", (event, cx) => { if (panel.root) panel.menu(panel.root, "dir", panel.root, event, cx); })
       .children(chunks);
   }
 }
