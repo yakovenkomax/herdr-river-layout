@@ -31,21 +31,10 @@ export function relativePath(fromDir, to) {
   return [...from.slice(i).filter(Boolean).map(() => ".."), ...dest.slice(i)].join("/") || ".";
 }
 
-export function rootOf(cwd, folders) {
-  if (!cwd) return null;
-  let match = null, length = -1;
-  for (const folder of folders) for (const path of [folder.path, folder.physical]) {
-    if (path && contains(path, cwd) && path.length > length) { match = folder; length = path.length; }
-  }
-  return match;
-}
-
-export async function describeRoots(folders, on = null) {
-  return Promise.all(folders.map(async folder => {
-    const physical = !on && window().platform === "windows" ? { code: 0, stdout: folder.path } : await exec("sh", ["-c", 'cd "$1" 2>/dev/null && pwd -P', "river-files", folder.path], { on }).catch(() => null);
-    if (physical?.code !== 0) return { ...folder, exists: false, physical: null, top: null };
-    const path = physical.stdout.trim();
-    const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd: path, on }).catch(() => null);
-    return { ...folder, exists: true, physical: path, top: top?.code === 0 ? top.stdout.trim() : null };
-  }));
+export async function describeRoot(path, on = null) {
+  const physical = !on && window().platform === "windows" ? { code: 0, stdout: path } : await exec("sh", ["-c", 'cd "$1" 2>/dev/null && pwd -P', "river-files", path], { on }).catch(() => null);
+  if (physical?.code !== 0) return { path, exists: false, physical: null, top: null };
+  const real = physical.stdout.trim();
+  const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd: real, on }).catch(() => null);
+  return { path, exists: true, physical: real, top: top?.code === 0 ? top.stdout.trim() : null };
 }

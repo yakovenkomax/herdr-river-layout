@@ -1,8 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { joinPath } from "./roots.js";
+import { joinPath } from "./paths.js";
 
-// Local change: small chunks, so scrolling one into view (a reveal) shows the row asked for.
+// Small chunks, so scrolling one into view (a reveal) shows the row asked for.
 export const CHUNK_SIZE = 20;
 export const FOLDER_MOTION = { duration: 250, easing: "ease-out" };
 
@@ -73,9 +73,8 @@ export class RowChunk extends View {
         .when(entering, el => el.on_size_change((_size, cx) => this.reveal(row.key, cx)))
         .opacity(hidden ? 0 : 1).transition("height", FOLDER_MOTION).transition("opacity", FOLDER_MOTION)
         .when(row.selected, el => el.bg(t.selected)).when(!row.leaving, el => el.hover(s => s.bg(t.hover)))
-        .on_mouse_down("left", (event) => { if (row.leaving) return; panel.suppressClick = false; panel.dragCandidate = { target: panel.target(row.path, row.kind, row.root), start: event.position }; })
         .on_click((_event, cx) => {
-          if (row.leaving || panel.suppressClick) { panel.suppressClick = false; cx.stop_propagation(); return; }
+          if (row.leaving) { cx.stop_propagation(); return; }
           panel.clickedRow = row;
         })
         .on_mouse_down("right", (event, cx) => { if (row.leaving) cx.stop_propagation(); else panel.menu(row.path, row.kind, row.root, event, cx); })

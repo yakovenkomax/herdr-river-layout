@@ -1,25 +1,23 @@
-// Lazy tree and read-only preview adapted from Herdr files.
-import { View, div } from "gpui-kit";
-import { v_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, home, exec, readTextFile, watchFolder, window as appWindow, props, shared, run, openOverlay, layout, notify } from "herdr";
-import { describeRoots, dirname, basename, joinPath, rootOf, relativePath, contains, READ } from "./roots.js";
-import { captureTarget, installed, REVISION, menuLayout, menuItems } from "./actions.js";
-import { appearance, sourceStyle } from "./appearance.js";
+import { v_flex, ScrollHandle } from "gpui-base";
+import { spaces, panes, focused, home, exec, watchFolder, window as appWindow, shared, run, notify } from "herdr";
+import { describeRoot, dirname, basename, joinPath, relativePath, contains, READ } from "./paths.js";
+import { captureTarget, openMenu } from "./menu.js";
+import { appearance } from "./appearance.js";
 import { visibleRows, retainClosingRows, TreeView, RowChunk, CHUNK_SIZE, FOLDER_MOTION } from "./tree.js";
-import { metrics, calibrationProbe, viewport, zoom } from "./metrics.js";
-import { panelWidth, fittedWidth, shouldFit, findNode } from "./fit.js";
-import { dragMove } from "./drag.js";
 import { findOpenFile, focusOpenFile, fileViewer } from "./open-files.js";
 import { FileSearch } from "./search.js";
 
 const PER_FOLDER = 500, TOTAL = 5000;
-const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html", md: "markdown" };
+// What file tabs show, kept by the viewer: { [pane id]: { file, on } }.
+const VIEWS = "river.views";
+// river-tabs stamps this with the time of the find-files key.
+const FOCUS_SEARCH = "river-files.focus-search";
 const collator = globalThis.Intl?.Collator ? new globalThis.Intl.Collator() : { compare: (a, b) => a.localeCompare(b) };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export function changedDirectories(paths, roots, expanded) {
+function changedDirectories(paths, root, expanded) {
   const directories = new Set(); let git = false, search = false;
-  for (const source of paths) for (const root of roots) {
+  for (const source of root ? paths : []) {
     const base = [root.path, root.physical].filter(Boolean).find(path => contains(path, source));
     if (!base) continue;
     const path = root.path + source.slice(base.length), relative = relativePath(root.path, path);
@@ -35,11 +33,11 @@ export function changedDirectories(paths, roots, expanded) {
   return { paths: directories, git, search };
 }
 
-export function location(previous) {
+function location(previous) {
   const space = spaces().find(s => s.active), f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
-  const preview = ["river-files", "preview-plus"].includes(pane?.mod);
-  // Local change: the folder a space was made in is its root. A space made at home follows its panes, and with a mod pane in front (a file tab has no folder) its first terminal.
+  const preview = pane?.mod === "river-files";
+  // The folder a space was made in is its root. A space made at home follows its panes, and with a mod pane in front (a file tab has no folder) its first terminal.
   const ownFolder = space?.folder && space.folder !== home() ? space.folder : null;
   const terminalCwd = panes().find(p => p.cwd && space?.tabs.some(tab => tab.id === p.tab))?.cwd;
   const cwd = ownFolder || (f?.space === space?.id ? pane?.cwd || f?.cwd || (preview && previous?.space === space.id ? previous.cwd : null) : null) || terminalCwd || space?.folder;
@@ -47,7 +45,8 @@ export function location(previous) {
   return { space: space?.id, cwd, on, key: JSON.stringify([space?.id, cwd, on]) };
 }
 
-export async function directory(path, on, limit = PER_FOLDER) {
+// Symlinked folders are listed as files, so the search's walk cannot loop.
+async function directory(path, on, limit = PER_FOLDER) {
   if (!on && appWindow().platform === "windows") {
     const take = limit === null ? "" : ` | Select-Object -First ${limit + 1}`;
     const r = await exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", "& { param($p) $ErrorActionPreference='Stop'; @(Get-ChildItem -LiteralPath $p -Force | Where-Object Name -ne '.git'" + take + " | ForEach-Object { @{ name=$_.Name; dir=($_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)) } }) | ConvertTo-Json -Compress }", path]);
@@ -64,30 +63,25 @@ export async function directory(path, on, limit = PER_FOLDER) {
   return out;
 }
 
-const VIEWS = "river.views";
-// river-tabs stamps this with the time of the find-files key.
-const FOCUS_SEARCH = "river-files.focus-search";
-
-export class FilesPanel extends View {
-  location() {
-    const loc = location(this.browsingLocation);
-    this.browsingLocation = loc;
-    return loc;
-  }
-  initPanel(cx) {
+export class Panel {
+  constructor(cx) {
     this.entries = new Map(); this.folders = new Set(); this.pending = new Map(); this.watches = new Map(); this.marks = {};
     this.entryCount = 0; this.limits = new Set(); this.treeVersion = 0; this.chunks = []; this.gitCache = new Map();
+    this.saved = new Map(); this.visible = true;
     this.look = appearance();
     this.lookKey = JSON.stringify(this.look);
-    // Local change: a handle to scroll the tree to the file of the tab in front.
     this.treeScroll = ScrollHandle.new();
     this.revealedKey = null;
     this.treeView = cx.new(TreeView, { chunks: [], panel: this, look: this.look });
     this.search = new FileSearch(this, directory, cx);
-    this.revision = shared(REVISION);
     this.refresh(cx);
     cx.timer.every(10000, cx => { if (this.on) this.refresh(cx); });
-    cx.timer.every(60000, cx => { if (!this.on && this.visible !== false) this.refresh(cx, { recover: true }); });
+    cx.timer.every(60000, cx => { if (!this.on && this.visible) this.refresh(cx, { recover: true }); });
+  }
+  location() {
+    const loc = location(this.browsingLocation);
+    this.browsingLocation = loc;
+    return loc;
   }
   watch(path, cx) {
     if (this.on || this.watches.has(path)) return;
@@ -112,12 +106,12 @@ export class FilesPanel extends View {
       if (this.changeTimer !== token) return;
       this.changeTimer = false;
       if (generation !== this.generation) return;
-      const changes = changedDirectories(this.changedPaths, this.rootInfo || [], this.folders);
+      const changes = changedDirectories(this.changedPaths, this.rootInfo, this.folders);
       this.changedPaths.clear();
       if (changes.paths.size || changes.git) this.refresh(cx, changes);
     });
   }
-  current(context, loc = this.location()) { return this.context === context && (this.role === "preview" ? context !== null : loc.key === context); }
+  current(context, loc = this.location()) { return this.context === context && loc.key === context; }
   dropFolder(path) {
     this.entryCount -= this.entries.get(path)?.length || 0;
     const removed = this.entries.delete(path), limited = this.limits.delete(path);
@@ -147,16 +141,17 @@ export class FilesPanel extends View {
   }
   refresh(cx, options = {}) {
     const loc = this.location(), context = loc.key;
+    // river-close lists the worktrees it is deleting; the tree keeps what it shows meanwhile.
     if (context === this.context && (shared("river.closing") ?? []).some(top => loc.cwd === top || String(loc.cwd ?? "").startsWith(`${top}/`))) return;
     const changedContext = context !== this.context;
-    if (context !== this.context) {
+    if (changedContext) {
+      if (this.context) this.saved.set(this.context, this.folders);
       this.context = context; this.spaceId = loc.space; this.root = loc.cwd; this.on = loc.on;
-      this.entries = new Map(); this.folders = new Set(loc.cwd ? [loc.cwd] : []);
+      this.entries = new Map(); this.folders = new Set(loc.cwd ? [loc.cwd, ...(this.saved.get(context) ?? [])] : []);
       this.pending = new Map(); this.marks = {}; this.rootInfo = null; this.watches.clear(); this.openRequest = null; this.error = null; this.loading = null;
-      this.generation = {}; this.entryCount = 0; this.limits.clear(); this.gitCache.clear(); this.changedPaths = new Set(); this.changeTimer = false; this.gitTimer = null;
+      this.generation = {}; this.entryCount = 0; this.limits.clear(); this.limited = false; this.gitCache.clear(); this.changedPaths = new Set(); this.changeTimer = false; this.gitTimer = null;
       this.refreshAgain = null; this.treeVersion++; this.selectedFile = null;
       this.closingKeys = new Set(); this.exitTimer = null; this.fresh = new Set(); this.revealPath = null;
-      this.manualWidthSpace = null; this.lastRequestedWidth = null; this.resizePending = null; this.fitSignature = null; this.fitCause = "user";
     }
     if (changedContext || this.search.active && (!options.paths || options.paths.size || options.search)) this.search.refresh(cx);
     if (this.loading === context) {
@@ -170,19 +165,18 @@ export class FilesPanel extends View {
     this.loading = context; this.refreshAgain = null;
     cx.spawn(async cx => {
       try {
-        const roots = !this.rootInfo || (options.recover && this.rootInfo.some(root => !root.exists))
-          ? await describeRoots([{ path: loc.cwd }], loc.on) : this.rootInfo;
+        const root = !this.rootInfo || (options.recover && !this.rootInfo.exists) ? await describeRoot(loc.cwd, loc.on) : this.rootInfo;
         if (!this.current(context) || generation !== this.generation) return;
-        if (!same(roots, this.rootInfo)) this.treeVersion++;
-        this.rootInfo = roots;
-        // Drop entries for folders removed on disk so their budget can be reused.
+        if (!same(root, this.rootInfo)) this.treeVersion++;
+        this.rootInfo = root;
         const queue = [...(options.paths || this.folders)], listing = queue.length > 0;
         let readError = null;
         await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
           while (queue.length && generation === this.generation) {
-            const path = queue.shift(), root = rootOf(path, roots);
+            const path = queue.shift();
             if (!this.folders.has(path)) continue;
-            if (!root || root.exists === false) { this.dropFolder(path); continue; }
+            // Drop entries for folders removed on disk so their budget can be reused.
+            if (!root.exists) { this.dropFolder(path); continue; }
             try { await this.loadFolder(path, context); }
             catch (error) {
               if (generation !== this.generation) return;
@@ -193,32 +187,27 @@ export class FilesPanel extends View {
           }
         }));
         const marks = {};
-        const tops = [...new Set(roots.map(f => f.top).filter(Boolean))];
-        for (const cwd of tops) {
-          let cached = this.gitCache.get(cwd);
+        if (root.top) {
+          let cached = this.gitCache.get(root.top);
           const remaining = cached ? 2000 - (Date.now() - cached.at) : 0;
           if (remaining <= 0) {
-            const status = await exec("git", [...READ, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"], { cwd, on: loc.on }).catch(() => null);
+            const status = await exec("git", [...READ, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal"], { cwd: root.top, on: loc.on }).catch(() => null);
             if (generation !== this.generation) return;
             cached = { at: Date.now(), text: status?.code === 0 ? status.stdout : cached?.text || "" };
-            this.gitCache.set(cwd, cached);
+            this.gitCache.set(root.top, cached);
           } else if (!this.gitTimer) {
             const token = this.gitTimer = {};
             cx.timer.after(remaining, cx => { if (this.gitTimer !== token) return; this.gitTimer = null; if (generation === this.generation) this.refresh(cx, { paths: new Set(), git: true }); });
           }
           for (const item of cached.text.split("\0").filter(Boolean).slice(0, TOTAL)) {
-            const xy = item.slice(0, 2), absolute = joinPath(cwd, item.slice(3));
-            const mark = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
-            for (const root of roots) {
-              const base = root.physical || root.path;
-              if (contains(base, absolute)) marks[root.path + absolute.slice(base.length)] = mark;
-            }
+            const xy = item.slice(0, 2), absolute = joinPath(root.top, item.slice(3));
+            if (contains(root.physical, absolute)) marks[root.path + absolute.slice(root.physical.length)] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
           }
         }
         if (!this.current(context) || generation !== this.generation) return;
         if (!same(this.marks, marks)) { this.marks = marks; this.treeVersion++; }
         if (listing) this.error = readError;
-        for (const root of roots) if (root.exists) this.watch(root.path, cx);
+        if (root.exists) this.watch(root.path, cx);
       } catch (error) { if (this.current(context) && generation === this.generation) this.error = error.message || String(error); }
       finally {
         if (generation === this.generation && this.loading === context) {
@@ -231,14 +220,9 @@ export class FilesPanel extends View {
       }
     });
   }
-  // Local change: unfold the folders above a file, mark it and scroll its part of the tree into view.
   async revealFile(request, cx) {
-    const file = request.path;
-    if ((request.on ?? null) !== (this.on ?? null) || this.search?.active) return;
-
-    const roots = this.rootInfo || (this.root ? [{ path: this.root }] : []);
-    const root = roots.find(candidate => contains(candidate.path, file))?.path;
-    if (!root) return;
+    const file = request.path, root = this.root;
+    if ((request.on ?? null) !== (this.on ?? null) || this.search.active || !root || !contains(root, file)) return;
 
     const folders = [];
     for (let folder = dirname(file); contains(root, folder); folder = dirname(folder)) {
@@ -294,73 +278,17 @@ export class FilesPanel extends View {
         const existing = await findOpenFile(path, on, space);
         if (!this.current(context) || this.openRequest !== request) return;
         if (existing) { focusOpenFile(existing); return; }
-        // Local change: the file viewer named in shared state comes first.
         const viewer = fileViewer();
-        const editor = !viewer && await installed("preview-plus").catch(() => false);
-        if (!this.current(context) || this.openRequest !== request) return;
-        const mod = viewer || (editor ? "preview-plus" : "river-files");
-        const previewProps = viewer ? { role: "file", file: path, root, on } : { file: path, root, on, ...(editor ? {} : { role: "preview" }) };
-        run("tab.new", { space, name: basename(path), mod, props: previewProps });
+        run("tab.new", { space, name: basename(path), mod: viewer || "river-files", props: { role: viewer ? "file" : "preview", file: path, root, on } });
       } catch {
         if (this.current(context) && this.openRequest === request) notify({ title: "Cannot check open files. Try again.", level: "error" });
       }
       cx.notify();
     });
   }
-  show(path, cx) {
-    const same = path && this.file === path;
-    const previousError = this.fileError;
-    let changed = !same;
-    if (!same) { this.code?.release(); this.code = null; this.previewText = null; }
-    this.file = path; this.fileError = null; this.openRequest = null;
-    const request = this.previewRequest = {};
-    if (!same && cx) cx.notify();
-    if (!path || !cx) return;
-    const context = this.context, on = this.on;
-    cx.spawn(async cx => {
-      try {
-        const text = await readTextFile(path, { on });
-        if (this.previewRequest !== request || !this.current(context)) return;
-        if (text === null || text.includes("\0")) {
-          changed = Boolean(this.code);
-          this.code?.release(); this.code = null;
-          this.fileError = text === null ? "This file is no longer available" : "Binary file, no text preview"; changed ||= this.fileError !== previousError; return;
-        }
-        const value = text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text;
-        if (this.code && this.previewText === value && this.previewStyle === JSON.stringify(sourceStyle())) return;
-        this.previewText = value; changed = true; this.updatePreview();
-      } catch { if (this.previewRequest === request && this.current(context)) { changed = Boolean(this.code); this.code?.release(); this.code = null; this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; changed ||= this.fileError !== previousError; } }
-      finally { if (changed && this.previewRequest === request && this.current(context)) cx.notify(); }
-    });
-  }
-  updatePreview() {
-    const style = sourceStyle(), ext = this.file.split(".").pop().toLowerCase();
-    this.code?.release();
-    this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true, value: this.previewText, ...style });
-    this.previewStyle = JSON.stringify(style);
-  }
-  initPreview(cx) {
-    const p = props();
-    this.context = JSON.stringify([p.file, p.on]);
-    this.on = p.on ?? null;
-    this.show(p.file, cx);
-    cx.timer.every(10000, cx => this.show(p.file, cx));
-  }
-  renderPreview(cx) {
-    const { colors: t, font } = appearance();
-    if (this.code && this.previewStyle !== JSON.stringify(sourceStyle())) {
-      cx.timer.after(0, cx => { this.updatePreview(); cx.notify(); });
-    }
-    return v_flex().id("file-viewer").size_full().min_w(0).min_h(0).bg(t.background).text_color(t.foreground).font_family(font).text_size(13)
-      .child(div().h(42).px(14).flex().items_center().flex_none().border_b(0.5).border_color(t.border)
-        .child(div().truncate().tooltip(this.file).font_semibold().child(basename(this.file))))
-      .child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(12).text_color(t.muted).child(this.fileError || "Loading file…"));
-  }
-  target(path, kind, root) { return captureTarget(this.spaceId, path, kind, root, this.on, this.rootInfo?.find(folder => folder.path === root)?.physical || root); }
   menu(path, kind, root, event, cx) {
     cx.stop_propagation();
-    const target = this.target(path, kind, root), geometry = menuLayout(menuItems(target), "", metrics(), viewport(), event.position, zoom());
-    openOverlay({ mod: "river-files", kind: "popup", ...geometry, props: { role: "menu", target, geometry, pointer: event.position } });
+    openMenu(captureTarget(this.spaceId, path, kind, root, this.on, this.rootInfo?.physical || root), event.position);
   }
   syncTree(cx) {
     const look = appearance(), lookKey = JSON.stringify(look), lookChanged = this.lookKey !== lookKey;
@@ -392,53 +320,18 @@ export class FilesPanel extends View {
     this.chunks = chunks;
     this.fresh.clear();
     if (lookChanged || chunks.length !== previous.length || chunks.some((chunk, i) => chunk !== previous[i])) this.treeView.set_props({ chunks: chunks.map(chunk => chunk.entity), panel: this, look });
-    this.scheduleFit(cx, this.fitCause || "background"); this.fitCause = "background";
-  }
-  scheduleFit(cx, cause = "background") {
-    const fit = props()?.fit;
-    if (!fit?.node) return;
-    const signature = JSON.stringify([this.treeVersion, metrics(), viewport(), zoom(), fit]);
-    if (signature === this.fitSignature && cause !== "user") return;
-    this.fitSignature = signature;
-    const token = { context: this.context, cause: cause === "user" || this.fitTimer?.cause === "user" ? "user" : "background" };
-    this.fitTimer = token;
-    cx.timer.after(250, cx => {
-      if (this.fitTimer !== token || token.context !== this.context || !this.visible || this.manualWidthSpace === this.spaceId) return;
-      this.fitTimer = null;
-      const tree = layout();
-      if (!findNode(tree, fit.node)) return;
-      const desired = fittedWidth(panelWidth(this.rowModel || [], metrics()), fit, tree, viewport(), zoom());
-      if (!shouldFit(desired, this.panelSize.width / zoom(), token.cause)) return;
-      this.lastRequestedWidth = desired; this.resizePending = token;
-      run("layout.resize", { id: fit.node, px: desired });
-      cx.spawn(async cx => { await cx.sleep(0); cx.notify(); });
-      cx.timer.after(500, () => { if (this.resizePending === token) this.resizePending = null; });
-    });
-  }
-  panelResized(size, cx) {
-    const previous = this.panelSize, view = JSON.stringify([viewport(), zoom()]);
-    this.panelSize = size; this.visible = size.width > 0 && size.height > 0;
-    if (!this.visible) return;
-    const width = size.width / zoom();
-    if (this.resizePending && Math.abs(width - this.lastRequestedWidth) <= 4) this.resizePending = null;
-    else if (previous?.width > 0 && Math.abs(size.width - previous.width) / zoom() > 4 && this.sizeViewport === view && this.lastRequestedWidth !== null && this.lastRequestedWidth !== undefined && !this.resizePending && Math.abs(width - this.lastRequestedWidth) > 4) this.manualWidthSpace = this.spaceId;
-    this.sizeViewport = view;
-    this.scheduleFit(cx, previous ? "background" : "user");
   }
   scheduleSync(cx) {
     if (this.syncPending) return;
     this.syncPending = true;
     cx.timer.after(0, cx => {
       this.syncPending = false;
-      const loc = this.location(), revision = shared(REVISION);
-      if (loc.key !== this.context || this.revision !== revision) { this.revision = revision; this.refresh(cx); }
+      if (this.location().key !== this.context) this.refresh(cx);
       else this.syncTree(cx);
     });
   }
-  renderPanel(cx) {
+  render(cx) {
     const loc = this.location();
-    // Local change: the file of the tab in front (the shared "river.views" lists what file tabs show)
-    // is unfolded to, marked and scrolled into view.
     const frontSpace = spaces().find(space => space.id === this.spaceId) ?? spaces().find(space => space.active);
     const frontTab = frontSpace?.tabs.find(tab => tab.active)?.id;
     const front = panes().filter(pane => pane.tab === frontTab).map(pane => (shared(VIEWS) ?? {})[pane.pane]).find(Boolean) ?? null;
@@ -453,24 +346,19 @@ export class FilesPanel extends View {
       this.focusRequest = focusRequest;
       if (focusRequest && !stale) this.search.input.focus();
     }
-    this.scheduleFit(cx);
     const look = appearance(), { colors: t, font } = look;
-    if (loc.key !== this.context || this.revision !== shared(REVISION) || this.treeSignature !== JSON.stringify([this.treeVersion, look])) this.scheduleSync(cx);
+    if (loc.key !== this.context || this.treeSignature !== JSON.stringify([this.treeVersion, look])) this.scheduleSync(cx);
     return v_flex().id("river-files").size_full().min_w(0).min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).font_family(font).text_size(13)
-      .on_size_change((size, cx) => this.panelResized(size, cx))
-      .on_mouse_down("left", event => { if (event.bounds) this.panelBounds = event.bounds; })
-      .on_mouse_up("left", () => { this.dragCandidate = null; })
+      .on_size_change(size => { this.visible = size.width > 0 && size.height > 0; })
       .on_click((_event, cx) => {
         const row = this.clickedRow; this.clickedRow = null;
         if (row) { if (row.kind === "file") this.openFile(row.path, row.root, cx); else this.toggle(row.path, cx); }
       })
-      .on_mouse_move((event, cx) => dragMove(this, event, cx))
-      .child(calibrationProbe(cx => { this.scheduleFit(cx); cx.notify(); }))
       .child(this.search.renderInput(t)).child(this.search.active ? this.search.renderResults(t) : this.treeView);
   }
   close() {
-    this.context = null; this.generation = {}; this.pending = new Map(); this.previewRequest = null; this.openRequest = null; this.fitTimer = null; this.exitTimer = null;
-    this.watches?.clear(); this.code?.release(); this.treeView?.release(); for (const chunk of this.chunks || []) chunk.entity.release();
-    this.search?.close();
+    this.context = null; this.generation = {}; this.pending = new Map(); this.openRequest = null; this.exitTimer = null;
+    this.watches.clear(); this.treeView.release(); for (const chunk of this.chunks) chunk.entity.release();
+    this.search.close();
   }
 }

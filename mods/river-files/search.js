@@ -1,12 +1,12 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
 import { exec } from "herdr";
-import { basename, joinPath } from "./roots.js";
+import { basename, joinPath } from "./paths.js";
 
 export const SEARCH_LIMIT = 200;
 export const pathTerms = query => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
-// Local change: inside a git repo the search lists what git tracks plus untracked files
+// Inside a git repo the search lists what git tracks plus untracked files
 // that are not ignored, so node_modules and other ignored paths never show up.
 async function gitFiles(root, on) {
   try {
