@@ -31,7 +31,7 @@ No mod names another mod. They meet through shared-state keys; the first three a
 | Key | Value | Written by | Read by |
 |---|---|---|---|
 | `river.viewer` | name of the mod that shows files | the viewer (`river-changes`) | `river-files`, `river-find` |
-| `river.views` | `{ [pane id]: { file, on, hasChanges } }`, one entry per open file tab | the viewer | `river-tabs`, `river-pane`, `river-files` |
+| `river.views` | `{ [pane id]: { file, on, path, hasChanges } }`, one entry per open file tab; `path` is the one to show, from the repository's root for a file in one | the viewer | `river-tabs`, `river-pane`, `river-files` |
 | `river.diff-mode` | `"unified"` or `"split"` | `river-pane` | the viewer |
 | `river.space-colors` | `{ [space id]: theme color name }`, the color of a space's icon; no entry is the default grey (`dim`) | `river-space-menu` | `river-spaces` |
 | `river.closing` | `[worktree path]`, the worktrees being deleted right now; their panels keep what they show meanwhile | `river-close` | `river-changes`, `river-files` |
