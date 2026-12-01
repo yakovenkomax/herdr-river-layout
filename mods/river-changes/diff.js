@@ -152,7 +152,8 @@ export class DiffView {
   }
 
   publish() {
-    if (this.paneId) publishView(this.paneId, { file: String(props()?.file ?? ""), on: props()?.on ?? null, hasChanges: this.hasChanges });
+    const file = String(props()?.file ?? ""), target = this.target();
+    if (this.paneId) publishView(this.paneId, { file, on: props()?.on ?? null, path: target?.canComment ? target.path : file, hasChanges: this.hasChanges });
   }
 
   // Closes the pane of a file that is gone, or its tab when it is the tab's only pane. A space's
@@ -584,8 +585,6 @@ export class DiffView {
       .on_key_down((event, cx) => { if (event.key === "escape" && this.selection) { this.cancel(cx); cx.stop_propagation(); } })
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } })
       .font_family(settings().font_family ?? "JetBrains Mono").text_size(12.5).text_color(t.foreground)
-      .when(true, (el) => el.child(div().flex_none().w_full().h(26).px(14).flex().items_center().border_b(1).border_color(t.border)
-        .font_family(settings().ui_font_family ?? "Geist").text_size(11.5).text_color(t.dim).child(div().truncate().child(target.path))))
       .child(body)
       .when(Boolean(this.selection), (el) => el.child(this.composer(t, target)));
     if (notice) return frame(div().flex_1().min_h(0).p(16).text_color(t.dim).child(notice));

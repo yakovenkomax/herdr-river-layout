@@ -78,6 +78,7 @@ export default class Pane extends View {
     const isMod = Boolean(p.mod);
     const modSpace = isMod ? spaces().find((space) => space.tabs.some((tab) => tab.id === p.tab)) : null;
     const tabName = modSpace?.tabs.find((tab) => tab.id === p.tab)?.name ?? "";
+    const view = (shared(VIEWS) ?? {})[p.pane];
     const diffMode = shared(DIFF_MODE) === "split" ? "split" : "unified";
     const modeButton = (mode, label, icon) => div().id(`ph-mode-${mode}-${p.pane}`).h(20).px(6).flex().items_center().rounded(5)
       .bg(diffMode === mode ? t.selected : t.background).text_color(diffMode === mode ? t.foreground : t.dim)
@@ -105,8 +106,8 @@ export default class Pane extends View {
       .on_click(() => run("pane.focus", { pane }))
       .when(Boolean(pic), (el) => el.child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
-      .child(div().flex_1().truncate().text_color(t.dim).child(isMod ? "" : folder(p.cwd)))
-      .when(this.hovered && Boolean((shared(VIEWS) ?? {})[p.pane]?.hasChanges), el => el
+      .child(div().flex_1().truncate().text_color(t.dim).child(folder(isMod ? view?.path : p.cwd)))
+      .when(this.hovered && Boolean(view?.hasChanges), el => el
         .child(h_flex().flex_none().gap(2).p(1).rounded(6).border_1().border_color(t.border)
           .child(modeButton("unified", "Unified", "panel-top-bottom-dashed")).child(modeButton("split", "Side by side", "square-centerline-dashed-horizontal"))))
       .when(st === "working", el => el.child(svg("mods/river-pane/icons/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
