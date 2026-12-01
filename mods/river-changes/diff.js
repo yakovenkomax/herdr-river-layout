@@ -583,9 +583,12 @@ export class DiffView {
     return Boolean(this.fileTarget?.canComment) && this.hasChanges;
   }
 
-  // What stands left of the code: two line numbers and the sign in a diff, one number in a file.
+  // What stands left of the code: two line numbers and the sign in a diff (one number side by
+  // side), one number in a file.
   gutter() {
-    return this.hasChanges ? NUMBER_WIDTH * 2 + SIGN_WIDTH : NUMBER_WIDTH + 12;
+    if (!this.hasChanges) return NUMBER_WIDTH + 12;
+
+    return this.mode === "split" ? NUMBER_WIDTH + SIGN_WIDTH : NUMBER_WIDTH * 2 + SIGN_WIDTH;
   }
 
   pick(rowIndex, side, isShift, cx) {
@@ -746,7 +749,7 @@ export class DiffView {
 
   fold(item, t) {
     return h_flex().w_full().h(FOLD_HEIGHT).flex_none().items_center().cursor_pointer().bg(t.raised + "80").text_color(t.dim)
-      .child(div().w(NUMBER_WIDTH * 2 + SIGN_WIDTH).flex_none().text_center().child("⋯"))
+      .child(div().w(this.gutter()).flex_none().text_center().child("⋯"))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).child(`${item.count} unchanged line${item.count > 1 ? "s" : ""}`));
   }
 
