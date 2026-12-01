@@ -1,5 +1,6 @@
 // The sidebar's list: the uncommitted files of the selected space's checkout. A click shows
 // the file's diff in the space's Diff tab; the bar at the bottom sends the comments.
+// The block hides itself while there is nothing to list.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -13,6 +14,8 @@ const CHECK_MS = 1000;
 const REFRESH_MS = 5000;
 const STATUS_LABEL = { A: "new", M: "modified", D: "deleted" };
 const WARM_FILES = 40;
+// This block's id in layouts/river.json.
+const BLOCK = "sidebar-changes";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -45,6 +48,7 @@ function reviewMessage(comments) {
 export class Sidebar {
   init(cx) {
     this.state = null;
+    this.stateKey = null;
     this.contextKey = null;
     this.loadedAt = 0;
     this.isLoading = false;
@@ -67,6 +71,7 @@ export class Sidebar {
     if (!context || isClosing(context.cwd)) return;
 
     const key = JSON.stringify(context);
+    this.syncVisibility(key);
     const isNew = key !== this.contextKey;
     if (!isNew && (this.isLoading || Date.now() - this.loadedAt < REFRESH_MS)) return;
 
@@ -89,6 +94,8 @@ export class Sidebar {
 
       const isSame = JSON.stringify(state) === JSON.stringify(this.state);
       this.state = state;
+      this.stateKey = key;
+      this.syncVisibility(key);
       if (!isSame) cx.notify();
 
       // Color the listed files ahead of their first opening.
@@ -97,6 +104,18 @@ export class Sidebar {
           .map((file) => ({ root: state.root, on: state.on, path: file.path, isUntracked: file.isUntracked })));
       }
     });
+  }
+
+  // Shown only with something to list or to add; what another space left stays until this one is read.
+  syncVisibility(key) {
+    const state = this.state;
+    if (!state || this.stateKey !== key) return;
+
+    const block = find(layout(), BLOCK);
+    if (!block) return;
+
+    const isWanted = state.files.length > 0 || Boolean(state.error) || (state.root ? commentsOf(state.root) : []).length > 0;
+    if (Boolean(block.hidden) === isWanted) run(isWanted ? "layout.show" : "layout.hide", { id: BLOCK });
   }
 
   open(file, cx) {
@@ -144,11 +163,12 @@ export class Sidebar {
     const color = file.status === "A" ? t.ansi2 : file.status === "D" ? t.ansi1 : t.ansi4;
     const count = counts.get(file.path) ?? 0;
 
-    return h_flex().id(`change-${file.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(8).cursor_pointer()
+    return h_flex().id(`change-${file.path}`).h(28).flex_none().px(8).gap(7).items_center().rounded(8).cursor_pointer()
       .when(file.path === shownPath, (el) => el.bg(t.selected))
       .hover((style) => style.bg(t.hover))
       .tooltip(`${file.path} · ${STATUS_LABEL[file.status]}`)
       .on_click((_event, cx) => this.open(file, cx))
+      .child(svg("mods/river-files/icons/file.svg").size(14).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(color).child(name))
       .when(count > 0, (el) => el.child(div().flex_none().min_w(18).h(18).px(5).flex().items_center().justify_center().rounded(9).bg(t.accent + "33").text_size(10.5).text_color(t.accent).child(String(count))));
   }
@@ -168,12 +188,12 @@ export class Sidebar {
     // The file of the tab in front is marked, however that tab was reached.
     const front = state?.root ? activeView(activeSpace()) : null;
     const shownPath = front?.file?.startsWith(`${state.root}/`) ? front.file.slice(state.root.length + 1) : null;
-    const empty = !state ? "Loading…" : state.error ? state.error : !state.root ? "Not a git checkout" : !files.length ? "No uncommitted changes" : null;
+    const empty = !state ? "Loading…" : state.error ? state.error : !state.root ? "Not a git checkout" : !files.length ? "No local changes" : null;
     const canSend = comments.length > 0 && !this.isSending;
 
     return frame
       .child(h_flex().h(41).pt(14).pb(5).px(16).flex_none().items_center()
-        .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Changes")))
+        .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Local changes")))
       .when(Boolean(empty), (el) => el.child(div().flex_1().px(16).text_size(12).text_color(t.dim).child(empty)))
       .when(!empty, (el) => el.child(v_flex().id("changes-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always")
         .children(files.map((file) => this.row(file, t, counts, shownPath)))))
@@ -184,7 +204,7 @@ export class Sidebar {
           .bg(canSend ? t.solid : t.raised).text_color(canSend ? t.solid_foreground : t.dim)
           .when(canSend, (el) => el.cursor_pointer().hover((style) => style.opacity(0.88)).on_click((_event, cx) => this.send(cx)))
           .tooltip(canSend ? "Send every comment to this worktree's agent" : "Comment on lines in a diff first")
-          .child(svg("mods/river-changes/icons/send.svg").size(12).flex_none())
+          .child(svg("mods/river-changes/icons/message-square.svg").size(12).flex_none())
           .child(this.isSending ? "Sending…" : "Send to agent")));
   }
 }
