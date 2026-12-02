@@ -6,7 +6,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, nextCommand, home } from "herdr";
+import { spaces, machines, panes, agents, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, nextCommand, home, notify } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -46,6 +46,50 @@ const FALLBACK = 60000;
 // { [space id]: theme color name }, written by river-space-menu. No entry: the default grey.
 const COLORS = "river.space-colors";
 const DEFAULT_COLOR = "dim";
+
+// The deletions river-close asks for, done here because this mod outlives its dialog. Each is
+// { id, on, main, tasks: [{ space, top, branch, force }], then: [space id] } (`then`: spaces closed after).
+// A job stays listed until it ends, so one the app quit in the middle of is taken up again.
+const JOBS = "river.close-jobs";
+// The worktrees being deleted right now. The panels that show a checkout's files keep what
+// they have meanwhile, or the folder being emptied would read as a pile of deleted files.
+const CLOSING = "river.closing";
+const jobs = () => shared(JOBS) ?? [];
+const closingSpaces = () => new Set(jobs().flatMap((j) => [...j.tasks.map((k) => k.space), ...j.then]));
+
+async function git(job, args, timeout) {
+  const r = await exec("git", args, { cwd: job.main, on: job.on, ...(timeout ? { timeout } : {}) });
+  return { ok: r.code === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? r.stdout ?? "").trim() };
+}
+
+// Deletes a job's worktrees and branches and closes their spaces. Each step looks first, so a
+// job taken up again skips what is already gone. Returns what went wrong, per task.
+async function closeJob(job) {
+  const failed = [];
+  // Only Windows needs the space gone first: a shell sitting in the folder keeps it busy there.
+  const first = window()?.platform === "windows";
+  const shut = (id) => { if (spaces().some((s) => s.id === id)) run("space.close", { id, confirmed: true }); };
+  for (const k of job.tasks) {
+    try {
+      if (first) shut(k.space);
+      const list = await git(job, ["worktree", "list", "--porcelain"]);
+      if (!list.ok) throw new Error(list.err || "git worktree list failed.");
+      if (list.out.split("\n").includes(`worktree ${k.top}`)) {
+        const gone = await git(job, ["worktree", "remove", ...(k.force ? ["--force"] : []), k.top], 600_000);
+        if (!gone.ok) throw new Error(gone.err || "git worktree remove failed.");
+      }
+      shut(k.space);
+      if (k.branch && (await git(job, ["show-ref", "--verify", "--quiet", `refs/heads/${k.branch}`])).ok) {
+        const deleted = await git(job, ["branch", "-D", k.branch]);
+        if (!deleted.ok) throw new Error(deleted.err || "git branch -D failed.");
+      }
+    } catch (error) {
+      failed.push(`${k.branch ?? base(k.top)}: ${String(error.message ?? error)}`);
+    }
+  }
+  if (!failed.length) job.then.forEach(shut);
+  return failed;
+}
 
 function letterIcon(name) {
   const first = [...name.normalize("NFKD")][0]?.toLowerCase() ?? "";
@@ -157,6 +201,39 @@ export default class Spaces extends View {
     // `git status` walks the whole tree, on another machine a process there:
     // only when its answer could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
+    cx.timer.every(250, (cx) => this.closeDue(cx));
+  }
+
+  // One job at a time, in the order they were asked for.
+  closeDue(cx) {
+    if (this.closing || !jobs().length) return;
+    this.closing = true;
+    cx.spawn(async (cx) => {
+      for (let job; (job = jobs()[0]); ) {
+        setShared(CLOSING, job.tasks.map((k) => k.top));
+        this.leave(job);
+        let failed;
+        try { failed = await closeJob(job); }
+        catch (error) { failed = [String(error.message ?? error)]; }
+        setShared(CLOSING, []);
+        setShared(JOBS, jobs().filter((j) => j.id !== job.id));
+        if (failed.length) notify({ title: "Couldn't delete a worktree", body: failed.join("\n"), level: "error" });
+        this.refreshGit(Object.keys(this.git), cx);
+      }
+      this.closing = false;
+      cx.notify();
+    });
+  }
+
+  // A space being closed isn't left on screen: its project is shown, else any other space.
+  leave(job) {
+    const going = closingSpaces();
+    const sp = spaces();
+    if (!sp.some((s) => s.active && going.has(s.id))) return;
+    const ps = panes();
+    const stays = sp.filter((s) => !going.has(s.id));
+    const next = stays.find((s) => (s.machine ?? null) === job.on && place(s, ps) === job.main) ?? stays[0];
+    if (next) run("space.select", { id: next.id });
   }
 
   checkNew(cx) {
@@ -442,9 +519,10 @@ export default class Spaces extends View {
       .gap(8)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(() => { if (!this.going.has(a.space)) run("pane.focus", { pane: a.pane }); })
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
+        if (this.going.has(a.space)) return;
         openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: "agent", target: { tab: a.tab, pane: a.pane } } });
       })
       .when(Boolean(picture), (el) => el.child(picture))
@@ -456,6 +534,7 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
+    this.going = closingSpaces();
     const list = agents(), now = Date.now();
     this.trackAgents(list, now);
     const leads = leadPanes(panes());
@@ -538,9 +617,11 @@ export default class Spaces extends View {
 
   row({ w, i, g, tree }, t, mine) {
     const on = w.active;
+    // Being closed: shown, but it takes no click, menu or drag until that ends.
+    const going = this.going.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const color = t[shared(COLORS)?.[w.id]] ?? t[DEFAULT_COLOR];
-    const dots = !on && mine.length > 0;
+    const dots = !on && !going && mine.length > 0;
     const branch = g?.branch;
     const base = rowHeight({ tree, on });
     const nested = tree === "nested";
@@ -553,9 +634,10 @@ export default class Spaces extends View {
       .overflow_hidden()
       .flex_none()
       .rounded(8)
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!on && !going, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(going, (el) => el.opacity(0.5))
       .on_hover((hovered, cx) => {
-        const next = hovered ? w.id : this.hovered === w.id ? null : this.hovered;
+        const next = hovered && !going ? w.id : this.hovered === w.id ? null : this.hovered;
         if (next === this.hovered) return;
         this.hovered = next;
         cx.notify();
@@ -567,6 +649,7 @@ export default class Spaces extends View {
           .when(fromIndex > i, line => line.top(0)),
       ))
       .on_mouse_down("left", () => {
+        if (going) return;
         this.pressed = w.id;
         this.pressedOrphan = tree === "orphan";
         this.over = w.id;
@@ -574,7 +657,7 @@ export default class Spaces extends View {
       .on_mouse_move((_e, cx) => {
         const source = spaces().find(s => s.id === this.pressed);
         // Orphan tasks stay above the projects: they only trade places among themselves.
-        const over = source && (source.machine ?? null) === (w.machine ?? null) && this.pressedOrphan === (tree === "orphan") ? w.id : null;
+        const over = source && !going && (source.machine ?? null) === (w.machine ?? null) && this.pressedOrphan === (tree === "orphan") ? w.id : null;
         if (this.pressed !== null && this.over !== over) {
           this.over = over;
           cx.notify();
@@ -591,7 +674,7 @@ export default class Spaces extends View {
         } else if (from === w.id) run("space.select", { id: w.id });
         cx.notify();
       })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu({ w, tree }); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!going) this.menu({ w, tree }); })
       .child(
         h_flex()
           .id(`space-title-${w.id}`)
@@ -604,7 +687,8 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(svg(letterIcon(w.name)).size(18).flex_none().text_color(color)))
           .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(label({ w, g, tree })))
           .when(tree === "orphan", (el) => el.child(div().flex_none().max_w(110).truncate().text_size(11.5).text_color(t.dim).child(g.name)))
-          .when(!tree, (el) => el.child(
+          .when(going, (el) => el.child(svg("mods/river-spaces/icons/spinner.svg").size(12).mx(4).flex_none().text_color(t.dim).spin(900)))
+          .when(!tree && !going, (el) => el.child(
             div().id(`space-task-${w.id}`).size(20).when(this.hovered !== w.id, (b) => b.invisible()).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
               .tooltip("New task")
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -631,8 +715,9 @@ export default class Spaces extends View {
       .justify_center()
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
-      .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => run("space.select", { id: w.id }))
+      .when(!w.active && !this.going.has(w.id), (el) => el.hover((s) => s.bg(t.hover)))
+      .when(this.going.has(w.id), (el) => el.opacity(0.5))
+      .on_click(() => { if (!this.going.has(w.id)) run("space.select", { id: w.id }); })
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }

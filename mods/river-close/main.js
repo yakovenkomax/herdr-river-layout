@@ -2,10 +2,11 @@
 // (without kind: a space on a linked worktree is a task).
 // A project closes its tasks with it. The box deletes the worktrees and branches too.
 // Enter closes, Space ticks the box, Esc cancels.
+// Deleting is handed to river-spaces, which outlives this dialog: closing the dialog can't stop it.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, exec, home, window, setShared } from "herdr";
+import { run, props, closeOverlay, theme, spaces, panes, exec, home, shared, setShared } from "herdr";
 
 // A space's root: the folder it was made in. Only a space made in the home folder
 // follows its first terminal instead.
@@ -15,24 +16,27 @@ function place(s, all) {
   return all.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || null;
 }
 
-// The worktrees being deleted right now. The panels that show a checkout's files keep what
-// they have meanwhile, or the folder being emptied would read as a pile of deleted files.
-const CLOSING = "river.closing";
+// The deletions river-spaces has to do, each
+// { id, on, main, tasks: [{ space, top, branch, force }], then: [space id] } (`then`: spaces closed after).
+const JOBS = "river.close-jobs";
+const closing = (id) => (shared(JOBS) ?? []).some((j) => j.then.includes(id) || j.tasks.some((k) => k.space === id));
 
 const QUIET = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const unix = (path) => path.replace(/\\/g, "/");
 
-async function git(cwd, args, on, timeout) {
-  const r = await exec("git", args, { cwd, on, ...(timeout === undefined ? {} : { timeout }) });
+async function git(cwd, args, on) {
+  const r = await exec("git", args, { on, ...(cwd ? { cwd } : {}) });
   return { ok: r.code === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? r.stdout ?? "").trim() };
 }
 
 // The repo a folder belongs to: its main checkout, and whether the folder is
 // itself a linked worktree. null outside git.
+// Asked with -C, not from inside the folder: a folder that is gone reads as outside git
+// instead of failing to start git.
 async function repoOf(folder, on) {
-  const top = await git(folder, ["rev-parse", "--show-toplevel"], on);
-  const common = await git(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"], on);
+  const top = await git(undefined, ["-C", folder, "rev-parse", "--show-toplevel"], on);
+  const common = await git(undefined, ["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"], on);
   if (!top.ok || !common.ok) return null;
   const main = common.out.endsWith("/.git") ? common.out.slice(0, -5) : common.out;
   return { top: top.out, main, linked: main !== top.out };
@@ -120,6 +124,7 @@ export default class Close extends View {
     this.name = this.space()?.name ?? "";
     this.handle = cx.focus_handle();
     this.handle.focus();
+    if (closing(props()?.space)) return this.close();
     cx.spawn(async (cx) => {
       try { await this.look(); }
       catch (error) { this.repo ??= null; this.task ??= false; this.error = String(error.message ?? error); }
@@ -170,25 +175,12 @@ export default class Close extends View {
       const before = JSON.stringify(this.tasks.map((k) => losses(k.risks, k.branch)));
       for (const k of this.tasks) k.risks = await risks(k.top, k.branch, s.machine);
       if (JSON.stringify(this.tasks.map((k) => losses(k.risks, k.branch))) !== before && this.tasks.some((k) => atRisk(k.risks))) return "It changed since this opened. Close again deletes it anyway.";
-      // The spaces close last, so a task leaves the sidebar when the dialog does. Only
-      // Windows needs them gone first: a shell sitting in the folder keeps it busy there.
-      const first = window()?.platform === "windows";
-      setShared(CLOSING, this.tasks.map((k) => k.top));
-      try {
-        for (const k of this.tasks) {
-          if (first) run("space.close", { id: k.space.id, confirmed: true });
-          const gone = await git(this.repo.main, ["worktree", "remove", ...(k.risks.force ? ["--force"] : []), k.top], s.machine, 600_000);
-          if (!gone.ok) return gone.err || "git worktree remove failed.";
-          if (!k.branch) continue;
-          const deleted = await git(this.repo.main, ["branch", "-D", k.branch], s.machine);
-          if (!deleted.ok) return deleted.err || "git branch -D failed.";
-        }
-      } finally {
-        setShared(CLOSING, []);
-      }
-      if (!first) for (const k of this.tasks) run("space.close", { id: k.space.id, confirmed: true });
+      const tasks = this.tasks.map((k) => ({ space: k.space.id, top: k.top, branch: k.branch, force: k.risks.force }));
+      const job = { id: `${Date.now()}-${s.id}`, on: s.machine ?? null, main: this.repo.main, tasks, then: this.task ? [] : [s.id] };
+      setShared(JOBS, [...(shared(JOBS) ?? []), job]);
+      return "";
     }
-    if (!this.task || !this.remove) run("space.close", { id: s.id, confirmed: true });
+    run("space.close", { id: s.id, confirmed: true });
     return "";
   }
 
