@@ -141,7 +141,7 @@ export class Panel {
   }
   refresh(cx, options = {}) {
     const loc = this.location(), context = loc.key;
-    // river-close lists the worktrees it is deleting; the tree keeps what it shows meanwhile.
+    // river.closing lists the worktrees being deleted; the tree keeps what it shows meanwhile.
     if (context === this.context && (shared("river.closing") ?? []).some(top => loc.cwd === top || String(loc.cwd ?? "").startsWith(`${top}/`))) return;
     const changedContext = context !== this.context;
     if (changedContext) {
