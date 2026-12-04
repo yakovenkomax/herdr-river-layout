@@ -685,7 +685,7 @@ export default class Spaces extends View {
           .items_center()
           .when(Boolean(tree), el => el.pl(nested ? 26 : 3).child(svg("mods/river-spaces/icons/diamond.svg").size(12).flex_none().when(!nested, (icon) => icon.mr(3)).text_color(color)))
           .when(!tree, el => el.child(svg(letterIcon(w.name)).size(18).flex_none().text_color(color)))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(label({ w, g, tree })))
+          .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(label({ w, g, tree })))
           .when(tree === "orphan", (el) => el.child(div().flex_none().max_w(110).truncate().text_size(11.5).text_color(t.dim).child(g.name)))
           .when(going, (el) => el.child(svg("mods/river-spaces/icons/spinner.svg").size(12).mx(4).flex_none().text_color(t.dim).spin(900)))
           .when(!tree && !going, (el) => el.child(
