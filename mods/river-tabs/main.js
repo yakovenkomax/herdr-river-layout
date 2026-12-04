@@ -11,6 +11,24 @@ function find(node, id) {
   return null;
 }
 
+const TAB_HEIGHT = 35;
+
+// Black or white text, whichever reads better on a program's background.
+function inkOn(hex) {
+  const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16)));
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
+}
+
+function mix(background, foreground, weight) {
+  return "#" + [1, 3, 5].map(i => {
+    const base = parseInt(background.slice(i, i + 2), 16);
+    const ink = parseInt(foreground.slice(i, i + 2), 16);
+    return Math.round(base + (ink - base) * weight).toString(16).padStart(2, "0");
+  }).join("");
+}
+
 // Closing a space's last tab closes the space: River asks with its own dialog,
 // which knows about the task's worktree and the project's tasks.
 function closeTab(id) {
@@ -75,16 +93,29 @@ export default class Tabs extends View {
     const t = theme();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
+    const allPanes = panes();
+    const selected = shown.find(tab => tab.active)?.id;
     const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+    const button = (id, label, action, size = 26) => div().id(id).size(size).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
+    // A full-screen program that paints its own background (black, say) fills the sheet under the
+    // active tab: the tab takes that color too, so it still reads as part of the sheet.
+    const onSheet = allPanes.filter(p => p.tab === selected);
+    const sheetColor = (onSheet.find(p => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background ?? null;
+    const sheetInk = sheetColor && inkOn(sheetColor);
+    const foot = side => svg(`mods/river-tabs/icons/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const item = (c, i) => {
-      const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
-      const fileView = panes().filter(p => p.tab === c.id).map(p => shared("river.views")?.[p.pane]).find(Boolean);
+      const own = allPanes.filter(p => p.tab === c.id);
+      const program = own.find(p => p.program?.agent)?.program ?? own[0]?.program;
+      const fileView = own.map(p => shared("river.views")?.[p.pane]).find(Boolean);
       const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
-      return h_flex().id(`tab-${c.id}`).h(29).pl(10).pr(5).gap(4).rounded(7).items_center().flex_none().text_size(12.8)
-        .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover))
+      const ink = c.active ? sheetInk ?? t.foreground : t.muted;
+      const quiet = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.78) : t.dim;
+      const closeHover = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.12) : t.border;
+      const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).pl(13).pr(8).gap(7).rounded_t(9).items_center().flex_none().text_size(12.5)
+        .when(c.active, el => el.bg(sheetColor ?? t.background).font_medium())
+        .when(!c.active, el => el.hover(s => s.bg(t.hover)))
+        .text_color(ink)
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
@@ -92,49 +123,62 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 260, frame: "none", props: { kind: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(12).mr(3).text_color(t.muted) : image(program.icon).size(12).mr(3)))
+        .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
+          .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         // A file tab (a pane listed in the shared "river.views") has no program to take an icon from.
-        .when(Boolean(fileView), el => el.child(svg(fileView.hasChanges ? "mods/river-tabs/icons/file-diff.svg" : "mods/river-tabs/icons/file.svg").size(14).mr(3).text_color(t.muted)))
-        .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(c.status === "working", el => el.child(svg("mods/river-tabs/icons/spinner.svg").size(12).ml(3).flex_none().text_color(t.working).spin(900)))
-        .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).ml(3).rounded(3).bg(t[c.status])))
+        .when(Boolean(fileView), el => el.child(svg(fileView.hasChanges ? "mods/river-tabs/icons/file-diff.svg" : "mods/river-tabs/icons/file.svg").size(14).flex_none().opacity(c.active ? 1 : 0.6).text_color(ink)))
+        .child(div().min_w(0).max_w(170).truncate().child(name))
+        .when(Boolean(c.zoomed), el => el.child(svg("mods/river-tabs/icons/unzoom.svg").size(12).flex_none().text_color(c.active && sheetInk ? sheetInk : t.accent)))
+        .when(c.status === "working", el => el.child(svg("mods/river-tabs/icons/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).flex_none().rounded(3).bg(t[c.status])))
         .on_hover((isHovered, cx) => {
           if (isHovered) this.hoveredTab = c.id;
           else if (this.hoveredTab === c.id) this.hoveredTab = null;
           cx.notify();
         })
         // Always laid out, so the tab keeps its width; drawn on the selected tab and while the pointer is on a tab.
-        .child(div().id(`close-${c.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(8).text_color(t.dim)
+        .child(div().id(`close-${c.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(8).text_color(quiet)
           .when(!c.active && this.hoveredTab !== c.id, el => el.invisible())
-          .hover(s => s.bg(t.border).text_color(t.foreground))
+          .hover(s => s.bg(closeHover).text_color(ink))
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/river-tabs/icons/close.svg").size(12)));
+      // The feet curve the active tab into the sheet below it.
+      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
+        .when(c.active, el => el.px(9).child(tab).child(foot("left").left(0)).child(foot("right").right(0)))
+        .when(!c.active, el => el.child(tab));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
+    // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
+    const leftMargin = find(root, "sheet-left-margin");
+    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
+      run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
-      : 10;
+      ? Math.max(0, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
+      : 0;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Changes live in the sidebar; the side panel holds Files only.
     const enabled = (shared("workspace.panels") ?? ["files", "changes"]).filter(id => id !== "changes");
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
-        .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+      return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
+        .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
         }).child(svg(icon).size(14)).child(label);
     };
-    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    return h_flex().size_full().min_w(0).pl(Math.max(11, lightsPadding)).pr(12)
       .on_mouse_up("left", () => { this.pressed = null; })
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar()
-        .children([...shown.map(item), button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))]))
-      .when(enabled.includes("files"), el => el.child(panelButton("files", "File tree", "mods/river-tabs/icons/folder-tree.svg")))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/river-tabs/icons/win-min.svg").size(16) : "−", () => run("window.minimize")))
-        .child(button("maximize", w.platform === "windows" ? svg(`mods/river-tabs/icons/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-        .child(button("close-window", w.platform === "windows" ? svg("mods/river-tabs/icons/win-close.svg").size(16) : svg("mods/river-tabs/icons/close.svg").size(13), () => run("window.close"))));
+      .child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
+        .children([...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
+          .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), 28))]))
+      .child(div().flex_1())
+      .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(3)
+        .when(enabled.includes("files"), el => el.child(panelButton("files", "File tree", "mods/river-tabs/icons/folder-tree.svg")))
+        .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/river-tabs/icons/win-min.svg").size(16) : "−", () => run("window.minimize")))
+          .child(button("maximize", w.platform === "windows" ? svg(`mods/river-tabs/icons/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
+          .child(button("close-window", w.platform === "windows" ? svg("mods/river-tabs/icons/win-close.svg").size(16) : svg("mods/river-tabs/icons/close.svg").size(13), () => run("window.close")))));
   }
 }
