@@ -1,4 +1,4 @@
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, focused, nextCommand } from "herdr";
 
@@ -12,6 +12,12 @@ function find(node, id) {
 }
 
 const TAB_HEIGHT = 35;
+const FADE_WIDTH = 28;
+
+// The herdr import named window shadows the global one, which is what paints.
+const fade = color => globalThis.window.paint_path(
+  PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build(),
+  Background.linear_gradient(90, `${color}00`, color)).absolute().top(0).right(0).w(FADE_WIDTH).h_full();
 
 // Same as Herdr's sheet-tabs: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
@@ -189,10 +195,12 @@ export default class Tabs extends View {
     };
     return h_flex().size_full().min_w(0).pl(Math.max(11, lightsPadding)).pr(12)
       .on_mouse_up("left", () => { this.pressed = null; })
-      .child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
+      .child(h_flex().relative().flex_initial().min_w(0).h_full().child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
         .children([div().relative().w(9).h(TAB_HEIGHT).flex_none().when(Boolean(shown[0]?.active), el => el.child(foot("left").right(0))),
           ...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
-          .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), 28))]))
+          .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), 28)),
+          // Room for the fade to lie on, so it covers nothing when the tabs fit or are scrolled to the end.
+          div().w(FADE_WIDTH).flex_none()])).child(fade(t.chrome)))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(3)
         .when(enabled.includes("files"), el => el.child(panelButton("files", "File tree", "mods/river-tabs/icons/folder-tree.svg")))
