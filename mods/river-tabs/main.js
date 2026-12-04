@@ -13,6 +13,22 @@ function find(node, id) {
 
 const TAB_HEIGHT = 35;
 
+// Same as Herdr's sheet-tabs: drops a status glyph, keeps a leading bracket or quote.
+const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+
+// A tab Herdr named (unnamed, or after its program) follows its agent's live
+// title, as the sidebar's agent rows do; a name the person gave stays.
+function label(tab, lead) {
+  const prog = lead?.program?.name;
+  const base = tab.named ? tab.name : prog ?? "Terminal";
+  if (!lead?.program?.agent) return base;
+  const live = clean(lead.title);
+  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
+  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
+  return (tab.name === prog || !tab.named) && telling ? live : base;
+}
+
 // Black or white text, whichever reads better on a program's background.
 function inkOn(hex) {
   const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
@@ -106,9 +122,10 @@ export default class Tabs extends View {
     const foot = side => svg(`mods/river-tabs/icons/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const item = (c, i) => {
       const own = allPanes.filter(p => p.tab === c.id);
-      const program = own.find(p => p.program?.agent)?.program ?? own[0]?.program;
+      const lead = own.find(p => p.program?.agent) ?? own[0];
+      const program = lead?.program;
       const fileView = own.map(p => shared("river.views")?.[p.pane]).find(Boolean);
-      const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
+      const name = label(c, lead);
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const quiet = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.78) : t.dim;
       const closeHover = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.12) : t.border;
@@ -141,10 +158,11 @@ export default class Tabs extends View {
           .when(!c.active && this.hoveredTab !== c.id, el => el.invisible())
           .hover(s => s.bg(closeHover).text_color(ink))
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/river-tabs/icons/close.svg").size(12)));
-      // The feet curve the active tab into the sheet below it.
-      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
-        .when(c.active, el => el.px(9).child(tab).child(foot("left").left(0)).child(foot("right").right(0)))
-        .when(!c.active, el => el.child(tab));
+      // The feet curve the active tab into the sheet below it. They lie in the gaps every tab has
+      // around it, so no tab moves when another one is selected.
+      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).pr(9).items_start().flex_none().child(tab)
+        .when(Boolean(shown[i + 1]?.active), el => el.child(foot("left").right(0)))
+        .when(c.active, el => el.child(foot("right").right(0)));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
@@ -172,7 +190,8 @@ export default class Tabs extends View {
     return h_flex().size_full().min_w(0).pl(Math.max(11, lightsPadding)).pr(12)
       .on_mouse_up("left", () => { this.pressed = null; })
       .child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
-        .children([...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
+        .children([div().relative().w(9).h(TAB_HEIGHT).flex_none().when(Boolean(shown[0]?.active), el => el.child(foot("left").right(0))),
+          ...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
           .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), 28))]))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(3)
