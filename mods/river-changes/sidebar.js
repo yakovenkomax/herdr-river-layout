@@ -175,7 +175,7 @@ export class Sidebar {
 
   render(cx) {
     const t = theme();
-    const frame = v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13);
+    const frame = v_flex().size_full().min_h(0).bg(t.chrome).text_size(13);
     if (isNarrow()) return frame;
 
     const context = this.context();
