@@ -1,4 +1,4 @@
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, props, keys, window, layout } from "herdr";
 
@@ -61,7 +61,27 @@ function formatShortcut(keys, mac) {
   }).join(", ");
 }
 
+const LISTS = [
+  { id: "spaces", title: "Tasks", icon: "mods/river-chrome/icons/list-checks.svg" },
+  { id: "files", title: "File tree", icon: "mods/river-chrome/icons/folder-tree.svg" },
+];
+
 export default class WorkspaceChrome extends View {
+  init() {
+    // A mod only starts once its block has been shown, and river-spaces does the sidebar's
+    // background work (close jobs, the new-space key): each start opens on the tasks list.
+    if (props()?.part !== "search") run("layout.select", { stack: "sidebar-top", child: "spaces" });
+  }
+  lists(t, active) {
+    return h_flex().id("river-lists").h(28).p(2).gap(2).flex_none().items_center().rounded(7).bg(t.hover)
+      .children(LISTS.map(({ id, title, icon }) => div().id(`river-list-${id}`).size(24).flex_none().flex().items_center().justify_center().rounded(5)
+        .cursor_pointer().tooltip(title)
+        .when(active === id, el => el.bg(t.selected).text_color(t.foreground))
+        .when(active !== id, el => el.text_color(t.dim).hover(s => s.text_color(t.foreground)))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click(() => run("layout.select", { stack: "sidebar-top", child: id }))
+        .child(svg(icon).size(14))));
+  }
   search(t, mac, width) {
     const hint = formatShortcut(keys().find(k => k.section === "global" && k.action === "app.palette")?.keys, mac);
     return h_flex().id("river-search").h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
@@ -80,12 +100,15 @@ export default class WorkspaceChrome extends View {
     const hasLights = mac && !w?.fullscreen;
     // The window buttons take the top row's left side, so the search field gets a row of its own under them.
     const searchRow = hasLights && !collapsed;
-    if (props()?.part === "search") return searchRow ? h_flex().size_full().px(8).child(this.search(t, mac, width)) : div();
+    const active = find(root, "sidebar-top")?.active;
+    if (props()?.part === "search") return searchRow ? h_flex().size_full().px(8).gap(10).child(this.search(t, mac, width)).child(this.lists(t, active)) : div();
+    // The rail has no room for a file tree and no buttons to leave it with.
+    if (collapsed && active === "files") run("layout.select", { stack: "sidebar-top", child: "spaces" });
     const row = find(root, "sidebar-search");
     if (row && Boolean(row.hidden) === searchRow) run(searchRow ? "layout.show" : "layout.hide", { id: "sidebar-search" });
     // No sidebar toggle: cmd-b hides it.
     if (collapsed || hasLights) return div().size_full();
     // pt(11): the row's middle meets the tab labels' (46 - 35/2), one line across the top.
-    return h_flex().size_full().pt(11).pl(10).pr(8).items_center().child(this.search(t, mac, width));
+    return h_flex().size_full().pt(11).pl(10).pr(8).items_center().gap(10).child(this.search(t, mac, width)).child(this.lists(t, active));
   }
 }

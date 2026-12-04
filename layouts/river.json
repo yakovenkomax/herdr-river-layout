@@ -40,11 +40,25 @@
 					"type": "column",
 					"children": [
 						{
-							"id": "spaces",
-							"type": "block",
-							"content": {
-								"mod": "river-spaces"
-							},
+							"id": "sidebar-top",
+							"type": "stack",
+							"children": [
+								{
+									"id": "spaces",
+									"type": "block",
+									"content": {
+										"mod": "river-spaces"
+									}
+								},
+								{
+									"id": "files",
+									"type": "block",
+									"content": {
+										"mod": "river-files"
+									}
+								}
+							],
+							"active": "spaces",
 							"size": {
 								"weight": 1.05
 							},
@@ -151,36 +165,6 @@
 										}
 									},
 									"background": "border"
-								},
-								{
-									"id": "panel",
-									"type": "column",
-									"children": [
-										{
-											"id": "panel-body",
-											"type": "stack",
-											"children": [
-												{
-													"id": "files",
-													"type": "block",
-													"content": {
-														"mod": "river-files"
-													}
-												}
-											],
-											"active": "files"
-										}
-									],
-									"size": {
-										"px": 317
-									},
-									"min": 280,
-									"max": 900,
-									"hidden": true,
-									"padding": [
-										1,
-										0
-									]
 								}
 							],
 							"background": "background",
@@ -192,10 +176,6 @@
 									11
 								],
 								"outside": "chrome"
-							},
-							"divider": {
-								"width": 1,
-								"color": "border"
 							}
 						},
 						{

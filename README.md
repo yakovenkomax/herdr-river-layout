@@ -12,12 +12,12 @@ The repository is laid out like the Herdr app home (`~/.config/herdr-app`), so t
 | `mods/river-changes` | Local changes list, file tabs with diff, comments and highlighting | own |
 | `mods/river-create-task` | new-task dialog: title, branch, worktree, setup script, agent, terminal | clone of Herdr's `worktree` |
 | `mods/river-close` | close-task and close-project dialog: optionally deletes worktrees and branches, warns about unpushed work | from Herdr's `worktree` |
-| `mods/river-spaces` | sidebar: projects with their tasks and agents; a new project starts in a picked folder | clone of Herdr's `spaces` |
+| `mods/river-spaces` | sidebar's Tasks list: projects with their tasks and agents; a new project starts in a picked folder | clone of Herdr's `spaces` |
 | `mods/river-space-menu` | the right-click menus of the sidebar's projects, tasks, agents and empty area, and of the tab bar's tabs | from Herdr's `menu` |
 | `mods/river-tabs` | tab bar | tab bar of herdr-annotator by jakub-tucek, itself from Herdr's `tabs` |
 | `mods/river-pane` | pane title bar | clone of Herdr's `pane` |
-| `mods/river-chrome` | top bar | clone of Herdr's `workspace-chrome` |
-| `mods/river-files` | File tree panel | Herdr's `files`, with parts of Files Plus by linziyanleo |
+| `mods/river-chrome` | top bar: the search field and the Tasks / File tree switch of the sidebar's upper list | clone of Herdr's `workspace-chrome` |
+| `mods/river-files` | File tree, shown in the sidebar in place of the tasks list | Herdr's `files`, with parts of Files Plus by linziyanleo |
 | `mods/river-find` | Find in Files dialog | Find in Files by napalmpapalam, edited |
 | `keys.json` | key bindings to merge into the one in the Herdr app home | own |
 | `programs.json` | program looks to merge into the one in the Herdr app home: Claude as an orange asterisk (the icon is in `mods/river-spaces/icons`) | own |
