@@ -197,7 +197,7 @@ export class Sidebar {
       .when(Boolean(empty), (el) => el.child(div().flex_1().px(16).text_size(12).text_color(t.dim).child(empty)))
       .when(!empty, (el) => el.child(v_flex().id("changes-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always")
         .children(files.map((file) => this.row(file, t, counts, shownPath)))))
-      .child(h_flex().h(40).flex_none().px(12).gap(8).items_center().border_t(1).border_color(t.border)
+      .child(h_flex().h(40).flex_none().pl(16).pr(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(comments.length ? t.foreground : t.dim)
           .child(`${comments.length} comment${comments.length === 1 ? "" : "s"}`))
         .child(h_flex().id("changes-send").h(24).px(9).gap(6).flex_none().items_center().rounded(6).text_size(11.5).font_medium()

@@ -348,7 +348,7 @@ export class Panel {
     }
     const look = appearance(), { colors: t, font } = look;
     if (loc.key !== this.context || this.treeSignature !== JSON.stringify([this.treeVersion, look])) this.scheduleSync(cx);
-    return v_flex().id("river-files").size_full().min_w(0).min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).font_family(font).text_size(13)
+    return v_flex().id("river-files").size_full().min_w(0).min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).font_family(font).text_size(13)
       .on_size_change(size => { this.visible = size.width > 0 && size.height > 0; })
       .on_click((_event, cx) => {
         const row = this.clickedRow; this.clickedRow = null;
