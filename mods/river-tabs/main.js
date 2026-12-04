@@ -111,7 +111,7 @@ export default class Tabs extends View {
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const quiet = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.78) : t.dim;
       const closeHover = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.12) : t.border;
-      const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).pl(13).pr(8).gap(7).rounded_t(9).items_center().flex_none().text_size(12.5)
+      const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).pl(10).pr(6).gap(5).rounded_t(9).items_center().flex_none().text_size(12.5)
         .when(c.active, el => el.bg(sheetColor ?? t.background).font_medium())
         .when(!c.active, el => el.hover(s => s.bg(t.hover)))
         .text_color(ink)
@@ -122,10 +122,10 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 260, frame: "none", props: { kind: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
+        .when(Boolean(program?.icon), el => el.child(div().flex_none().mr(1).opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         // A file tab (a pane listed in the shared "river.views") has no program to take an icon from.
-        .when(Boolean(fileView), el => el.child(svg(fileView.hasChanges ? "mods/river-tabs/icons/file-diff.svg" : "mods/river-tabs/icons/file.svg").size(14).flex_none().opacity(c.active ? 1 : 0.6).text_color(ink)))
+        .when(Boolean(fileView), el => el.child(svg(fileView.hasChanges ? "mods/river-tabs/icons/file-diff.svg" : "mods/river-tabs/icons/file.svg").size(14).flex_none().mr(1).opacity(c.active ? 1 : 0.6).text_color(ink)))
         .child(div().min_w(0).max_w(170).truncate().child(name))
         .when(Boolean(c.zoomed), el => el.child(svg("mods/river-tabs/icons/unzoom.svg").size(12).flex_none().text_color(c.active && sheetInk ? sheetInk : t.accent)))
         .when(c.status === "working", el => el.child(svg("mods/river-tabs/icons/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
@@ -142,7 +142,7 @@ export default class Tabs extends View {
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/river-tabs/icons/close.svg").size(12)));
       // The feet curve the active tab into the sheet below it. They lie in the gaps every tab has
       // around it, so no tab moves when another one is selected.
-      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).pr(9).items_start().flex_none().child(tab)
+      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).pr(8).items_start().flex_none().child(tab)
         .when(Boolean(shown[i + 1]?.active), el => el.child(foot("left").right(0)))
         .when(c.active, el => el.child(foot("right").right(0)));
     };
