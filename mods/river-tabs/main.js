@@ -141,10 +141,11 @@ export default class Tabs extends View {
           .when(!c.active && this.hoveredTab !== c.id, el => el.invisible())
           .hover(s => s.bg(closeHover).text_color(ink))
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/river-tabs/icons/close.svg").size(12)));
-      // The feet curve the active tab into the sheet below it.
-      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
-        .when(c.active, el => el.px(9).child(tab).child(foot("left").left(0)).child(foot("right").right(0)))
-        .when(!c.active, el => el.child(tab));
+      // The feet curve the active tab into the sheet below it. They lie in the gaps every tab has
+      // around it, so no tab moves when another one is selected.
+      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).pr(9).items_start().flex_none().child(tab)
+        .when(Boolean(shown[i + 1]?.active), el => el.child(foot("left").right(0)))
+        .when(c.active, el => el.child(foot("right").right(0)));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
@@ -172,7 +173,8 @@ export default class Tabs extends View {
     return h_flex().size_full().min_w(0).pl(Math.max(11, lightsPadding)).pr(12)
       .on_mouse_up("left", () => { this.pressed = null; })
       .child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
-        .children([...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
+        .children([div().relative().w(9).h(TAB_HEIGHT).flex_none().when(Boolean(shown[0]?.active), el => el.child(foot("left").right(0))),
+          ...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
           .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), 28))]))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(3)
