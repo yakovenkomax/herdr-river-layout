@@ -13,6 +13,22 @@ function find(node, id) {
 
 const TAB_HEIGHT = 35;
 
+// Same as Herdr's sheet-tabs: drops a status glyph, keeps a leading bracket or quote.
+const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+
+// A tab Herdr named (unnamed, or after its program) follows its agent's live
+// title, as the sidebar's agent rows do; a name the person gave stays.
+function label(tab, lead) {
+  const prog = lead?.program?.name;
+  const base = tab.named ? tab.name : prog ?? "Terminal";
+  if (!lead?.program?.agent) return base;
+  const live = clean(lead.title);
+  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
+  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
+  return (tab.name === prog || !tab.named) && telling ? live : base;
+}
+
 // Black or white text, whichever reads better on a program's background.
 function inkOn(hex) {
   const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
@@ -106,9 +122,10 @@ export default class Tabs extends View {
     const foot = side => svg(`mods/river-tabs/icons/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const item = (c, i) => {
       const own = allPanes.filter(p => p.tab === c.id);
-      const program = own.find(p => p.program?.agent)?.program ?? own[0]?.program;
+      const lead = own.find(p => p.program?.agent) ?? own[0];
+      const program = lead?.program;
       const fileView = own.map(p => shared("river.views")?.[p.pane]).find(Boolean);
-      const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
+      const name = label(c, lead);
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const quiet = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.78) : t.dim;
       const closeHover = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.12) : t.border;
