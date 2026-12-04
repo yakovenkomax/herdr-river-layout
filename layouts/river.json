@@ -223,8 +223,8 @@
 	],
 	"background": "chrome",
 	"terminal_padding": [
-		6,
-		18
+		14,
+		12
 	],
 	"titlebar": "none",
 	"traffic_lights": [
