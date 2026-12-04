@@ -73,42 +73,18 @@ export default class Tabs extends View {
         if (command === "close-tab" && focused()?.tab) closeTab(focused().tab);
         else if (command === "close-pane") closePane(focused()?.pane);
         else if (command === "find-files") {
-          run("layout.select", { stack: "panel-body", child: "files" });
-          run("layout.show", { id: "panel" });
+          run("layout.select", { stack: "sidebar-top", child: "files" });
+          run("layout.show", { id: "sidebar" });
+          // The rail shows no file tree: widen it as river-spaces' own toggle does.
+          if ((find(layout(), "sidebar")?.size?.px ?? Infinity) < 160) {
+            setShared("sidebar.collapsed", false);
+            run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
+          }
           setShared("river-files.focus-search", Date.now());
         }
       }
     });
     this.pressed = null;
-    this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-  }
-
-  // The side panel is remembered per space: switching shows that space's choice
-  // (closed if it never had one), and opening or closing it records it.
-  syncPanel(space, panel, body, enabled) {
-    if (!space || !panel) return;
-    const now = panel.hidden ? null : body?.active ?? null;
-    if (space.id !== this.space) {
-      const first = this.space === undefined;
-      this.space = space.id; this.pending = null;
-      if (!(first && !(space.id in this.panels))) {
-        const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
-        if (want !== now) {
-          this.pending = { want, until: Date.now() + 1000 };
-          if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
-          else run("layout.hide", { id: "panel" });
-          return;
-        }
-      }
-    }
-    // Until the restore lands (or something else won), the old state isn't a choice.
-    if (this.pending) {
-      if (this.pending.want !== now && Date.now() < this.pending.until) return;
-      this.pending = null;
-    }
-    if (this.panels[space.id] === now) return;
-    this.panels[space.id] = now;
-    localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
   render() {
@@ -179,20 +155,6 @@ export default class Tabs extends View {
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(0, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 0;
-    const panel = find(root, "panel"), body = find(root, "panel-body");
-    // Changes live in the sidebar; the side panel holds Files only.
-    const enabled = (shared("workspace.panels") ?? ["files", "changes"]).filter(id => id !== "changes");
-    this.syncPanel(space, panel, body, enabled);
-    const panelButton = (id, label, icon) => {
-      const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
-        .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => {
-          if (on) run("layout.hide", { id: "panel" });
-          else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(14)).child(label);
-    };
     return h_flex().size_full().min_w(0).pl(Math.max(11, lightsPadding)).pr(12)
       .on_mouse_up("left", () => { this.pressed = null; })
       .child(h_flex().relative().flex_initial().min_w(0).h_full().child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
@@ -203,7 +165,6 @@ export default class Tabs extends View {
           div().w(FADE_WIDTH).flex_none()])).child(fade(t.chrome)))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(3)
-        .when(enabled.includes("files"), el => el.child(panelButton("files", "File tree", "mods/river-tabs/icons/folder-tree.svg")))
         .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/river-tabs/icons/win-min.svg").size(16) : "−", () => run("window.minimize")))
           .child(button("maximize", w.platform === "windows" ? svg(`mods/river-tabs/icons/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
           .child(button("close-window", w.platform === "windows" ? svg("mods/river-tabs/icons/win-close.svg").size(16) : svg("mods/river-tabs/icons/close.svg").size(13), () => run("window.close")))));
