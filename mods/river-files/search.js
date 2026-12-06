@@ -68,6 +68,8 @@ export class FileSearch {
     this.scroll = VirtualListScrollHandle.new();
     this.input.on("change", (_event, cx) => this.setQuery(this.input.value(), cx));
     this.input.on("submit", (_event, cx) => this.open(this.results[this.at]?.key, cx));
+    this.input.on("focus", (_event, cx) => { this.focused = true; cx.notify(); });
+    this.input.on("blur", (_event, cx) => { this.focused = false; cx.notify(); });
   }
   get active() { return pathTerms(this.query).length > 0; }
   setQuery(query, cx) {
@@ -116,10 +118,10 @@ export class FileSearch {
   renderInput(t) {
     return h_flex().id("files-search-bar").flex_none().min_w(0).px(8).pt(8).pb(6).gap(6).items_center()
       .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
-      .child(h_flex().flex_1().min_w(0).h(30).px(8).gap(6).items_center().bg(t.background).border(0.5).border_color(t.input).rounded(6)
+      .child(h_flex().flex_1().min_w(0).h(32).px(10).gap(6).items_center().bg(t.background).border_1().border_color(this.focused ? t.accent : t.input).rounded(8)
         .child(Input.new(this.input).id("files-search-input").flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground).accessibility_label("Find files"))
         .when(!this.query, el => el.child(div().id("files-search-key").flex_none().text_size(12).text_color(t.dim).child("⇧⌘O"))))
-      .when(Boolean(this.query), el => el.child(div().id("files-search-clear").px(6).h(30).flex().items_center().text_size(12).text_color(t.muted).cursor_default().rounded(6).role("button").accessibility_label("Clear file search").hover(s => s.bg(t.hover))
+      .when(Boolean(this.query), el => el.child(div().id("files-search-clear").px(6).h(32).flex().items_center().text_size(12).text_color(t.muted).cursor_default().rounded(8).role("button").accessibility_label("Clear file search").hover(s => s.bg(t.hover))
         .on_click((_event, cx) => { cx.stop_propagation(); this.clear(cx); this.input.focus(); }).child("Clear")));
   }
   renderResults(t) {

@@ -298,10 +298,11 @@ export default class Worktree extends View {
         .child(mark(on, round))
         .child(label);
     const button = (id, label, primary, act) =>
-      div().id(id).flex_none().h(28).px(12).flex().items_center().rounded(6).cursor_pointer().border(1)
-        .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.popover).text_color(primary ? t.solid_foreground : t.foreground)
+      div().id(id).flex_none().h(32).px(14).flex().items_center().rounded(8).cursor_pointer().border_1()
+        .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
+        .text_size(12.5).font_medium()
         .when(primary && this.busy, (el) => el.opacity(0.6))
-        .hover((s) => s.bg(primary ? t.solid : t.hover))
+        .when(!(primary && this.busy), (el) => el.hover((s) => s.opacity(0.88)))
         .on_click((_e, cx) => act(cx))
         .child(label);
     const at = this.error ? this.errorAt : null;

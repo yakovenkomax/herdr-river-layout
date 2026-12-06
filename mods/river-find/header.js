@@ -10,10 +10,10 @@ const TOGGLE = 24;
 const ICON = 16;
 const ON_ALPHA = "33";
 const QUERY = 36;
-const FIELD = 30;
+const FIELD = 32;
 
 /** Returns the query box and its toggles, the path fields when shown, the root and the status. */
-export const header = ({ input, options, onToggle, paths, onFilters, ...status }, t) => {
+export const header = ({ input, options, onToggle, paths, focused, onFilters, ...status }, t) => {
   const toggles = OPTIONS.map((option) => ({
     id: option.id,
     icon: option.icon,
@@ -25,8 +25,8 @@ export const header = ({ input, options, onToggle, paths, onFilters, ...status }
   return v_flex()
     .flex_none()
     .gap(10)
-    .child(queryBox(input, [...toggles, filterToggle(paths, onFilters)], t))
-    .when(Boolean(paths), (el) => el.child(pathFields(paths, t)))
+    .child(queryBox(input, [...toggles, filterToggle(paths, onFilters)], focused === input, t))
+    .when(Boolean(paths), (el) => el.child(pathFields(paths, focused, t)))
     .child(statusLine(status, t));
 };
 
@@ -41,7 +41,7 @@ const filterToggle = (paths, onFilters) => {
   };
 };
 
-const queryBox = (input, toggles, t) => {
+const queryBox = (input, toggles, isFocused, t) => {
   return h_flex()
     .h(QUERY)
     .pl(10)
@@ -50,7 +50,7 @@ const queryBox = (input, toggles, t) => {
     .items_center()
     .rounded(8)
     .border_1()
-    .border_color(t.accent)
+    .border_color(isFocused ? t.accent : t.input)
     .bg(t.background)
     .child(textInput(input, t))
     .children(toggles.map((it) => toggle(it, t)));
@@ -74,22 +74,22 @@ const toggle = ({ id, icon, tip, isOn, onClick }, t) => {
     .child(svg(`mods/river-find/icons/${icon}.svg`).size(ICON));
 };
 
-const pathFields = (inputs, t) => {
+const pathFields = (inputs, focused, t) => {
   return h_flex()
     .gap(10)
-    .children(inputs.map((input) => pathField(input, t)));
+    .children(inputs.map((input) => pathField(input, focused === input, t)));
 };
 
-const pathField = (input, t) => {
+const pathField = (input, isFocused, t) => {
   return h_flex()
     .flex_1()
     .min_w(0)
     .h(FIELD)
     .px(10)
     .items_center()
-    .rounded(7)
+    .rounded(8)
     .border_1()
-    .border_color(t.border)
+    .border_color(isFocused ? t.accent : t.input)
     .bg(t.background)
     .child(textInput(input, t));
 };
