@@ -195,7 +195,8 @@ export class Sidebar {
     return frame
       .child(h_flex().h(41).pt(14).pb(5).px(16).flex_none().items_center()
         .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Local changes")))
-      .when(Boolean(empty), (el) => el.child(div().flex_1().px(16).text_size(12).text_color(t.dim).child(empty)))
+      .when(!state, (el) => el.child(h_flex().flex_1().min_h(0).px(16).pb(41).items_center().justify_center().text_size(12).text_color(t.dim + "66").child(empty)))
+      .when(Boolean(state && empty), (el) => el.child(div().flex_1().px(16).text_size(12).text_color(t.dim).child(empty)))
       .when(!empty, (el) => el.child(v_flex().id("changes-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always")
         .children(files.map((file) => this.row(file, t, counts, shownPath)))))
       .child(h_flex().h(40).flex_none().pl(16).pr(12).gap(8).items_center().border_t(1).border_color(t.border)
