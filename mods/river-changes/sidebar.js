@@ -160,6 +160,7 @@ export class Sidebar {
   row(file, t, counts, shownPath) {
     const name = file.path.split("/").pop();
     // As an IDE's changes list colors them: modified blue, new green, deleted red.
+    // river-files' tree and river-tabs' file tabs color their names the same way.
     const color = file.status === "A" ? t.ansi2 : file.status === "D" ? t.ansi1 : t.ansi4;
     const count = counts.get(file.path) ?? 0;
 
