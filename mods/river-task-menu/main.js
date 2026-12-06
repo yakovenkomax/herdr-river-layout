@@ -7,11 +7,11 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, focused, shared, setShared, spaces, panes, keys, window } from "herdr";
 
-// { [space id]: theme color name }, read by river-spaces. No entry: the default, SWATCHES[0].
-const COLORS = "river.space-colors";
+// { [space id]: theme color name }, read by river-tasks. No entry: the default, SWATCHES[0].
+const COLORS = "river.task-colors";
 const SWATCHES = ["dim", "ansi1", "ansi2", "ansi3", "ansi4", "ansi5", "ansi6"];
 const ROW = 31;
-const icon = (name) => `mods/river-space-menu/icons/${name}.svg`;
+const icon = (name) => `mods/river-task-menu/icons/${name}.svg`;
 
 // Closing a space's last tab closes the space: River asks with its own dialog,
 // which knows about the task's worktree and the project's tasks.
@@ -46,6 +46,12 @@ function shortcut(...actions) {
   }).join(" ");
 }
 
+// Herdr's own prompt, under River's title: space.rename without a name would ask as "Rename space".
+function rename(id, kind) {
+  const s = spaces().find((s) => s.id === id);
+  if (s) openOverlay({ mod: "prompt", kind: "dialog", width: 420, height: 216, props: { title: `Rename ${kind}`, value: s.name, hint: "empty: named after its folder", command: { name: "space.rename", args: { id } } } });
+}
+
 function items(p) {
   const tg = p?.target ?? {};
   if (p?.kind === "tab") {
@@ -66,18 +72,19 @@ function items(p) {
     { label: "Rename", icon: "square-pen", act: () => run("tab.rename", { id: tg.tab }) },
     { label: "Close", icon: "x", line: true, act: () => closePane(tg.pane) },
   ];
-  if (p?.kind === "empty") return [{ label: "Open project", icon: "plus", act: () => run("river-spaces.new-space") }];
+  if (p?.kind === "empty") return [{ label: "Open project", icon: "plus", act: () => run("river-tasks.open-project") }];
   const id = p?.target?.id ?? focused()?.space;
   const task = p?.kind === "task";
+  const kind = task ? "task" : "project";
   return [
     ...(!task ? [{ label: "New task", icon: "plus", act: () => openOverlay({ mod: "river-create-task", kind: "dialog", width: 600, height: 454, props: { space: id } }) }] : []),
-    { label: "Rename", icon: "square-pen", act: () => run("space.rename", { id }) },
+    { label: "Rename", icon: "square-pen", act: () => rename(id, kind) },
     { label: "Icon color", icon: "palette", colors: true },
-    { label: `Close ${task ? "task" : "project"}`, icon: "x", line: true, act: () => openOverlay({ mod: "river-close", kind: "dialog", width: 460, height: 280, props: { space: id, kind: task ? "task" : "project" } }) },
+    { label: `Close ${kind}`, icon: "x", line: true, act: () => openOverlay({ mod: "river-close", kind: "dialog", width: 460, height: 280, props: { space: id, kind } }) },
   ];
 }
 
-export default class SpaceMenu extends View {
+export default class TaskMenu extends View {
   init(_props, cx) {
     this.at = 0;
     this.open = false;
@@ -168,7 +175,7 @@ export default class SpaceMenu extends View {
     const list = items(props());
     const colorsAt = list.findIndex((it) => it.colors);
     return h_flex()
-      .id("space-menu")
+      .id("task-menu")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .items_start()

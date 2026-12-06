@@ -9,5 +9,16 @@
     "kind": "dialog",
     "width": 600,
     "height": 454
-  }
+  },
+  "palette": [
+    {
+      "title": "New task (worktree)",
+      "command": "mod.open",
+      "args": {
+        "name": "river-create-task"
+      },
+      "group": "Projects and tasks",
+      "words": "worktree branch checkout"
+    }
+  ]
 }

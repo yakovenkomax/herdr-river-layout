@@ -257,7 +257,7 @@ export default class Worktree extends View {
       }
       await sleep(cx, 100);
     }
-    notify({ title: "Only the first tab opened", body: "The new space didn't show up in time for the others.", level: "warning" });
+    notify({ title: "Only the first tab opened", body: "The new task didn't show up in time for the others.", level: "warning" });
   }
 
   // An agent tab in the main checkout that writes the setup script with the person.

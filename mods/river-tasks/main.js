@@ -6,7 +6,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, nextCommand, home, notify } from "herdr";
+import { spaces, machines, panes, agents, setAgentOrder, run, openOverlay, exec, hc, theme, focused, shared, setShared, watchFolder, window, layout, pickFolder, nextCommand, home, notify } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -44,9 +44,12 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
 
-// { [space id]: theme color name }, written by river-space-menu. No entry: the default grey.
-const COLORS = "river.space-colors";
+// { [space id]: theme color name }, written by river-task-menu. No entry: the default grey.
+const COLORS = "river.task-colors";
 const DEFAULT_COLOR = "dim";
+// { [space id]: "project" | "task" }, for the mods that name a space by its kind.
+const KINDS = "river.kinds";
+const kindOf = (id) => shared(KINDS)?.[id] ?? "project";
 
 // The deletions river-close asks for, done here because this mod outlives its dialog. Each is
 // { id, on, main, tasks: [{ space, top, branch, force }], then: [space id] } (`then`: spaces closed after).
@@ -94,7 +97,7 @@ async function closeJob(job) {
 
 function letterIcon(name) {
   const first = [...name.normalize("NFKD")][0]?.toLowerCase() ?? "";
-  return /^[a-z]$/.test(first) ? `mods/river-spaces/icons/letters/${first}.svg` : "mods/river-spaces/icons/circle-dot.svg";
+  return /^[a-z]$/.test(first) ? `mods/river-tasks/icons/letters/${first}.svg` : "mods/river-tasks/icons/circle-dot.svg";
 }
 
 // A space speaks up only when something in it needs you.
@@ -156,7 +159,7 @@ function toggleSidebar() {
 
 // A new space on this computer starts in a picked folder and is named after it. The folder a
 // space was made in stays its own: the Changes list, the Project panel and Find in Files use it.
-async function newSpace() {
+async function openProject() {
   const folder = await pickFolder({ prompt: "Open project" });
   if (folder) run("space.new", { folder, name: base(folder), machine: "" });
 }
@@ -165,12 +168,28 @@ function newTask(w) {
   openOverlay({ mod: "river-create-task", kind: "dialog", width: 600, height: 454, props: { space: w.id } });
 }
 
+// Herdr's own prompt, under River's title: space.rename without a name would ask as "Rename space".
+function rename(id) {
+  const s = spaces().find((s) => s.id === id);
+  if (s) openOverlay({ mod: "prompt", kind: "dialog", width: 420, height: 216, props: { title: `Rename ${kindOf(id)}`, value: s.name, hint: "empty: named after its folder", command: { name: "space.rename", args: { id } } } });
+}
 
-export default class Spaces extends View {
+function close(id) {
+  if (id) openOverlay({ mod: "river-close", kind: "dialog", width: 460, height: 280, props: { space: id, kind: kindOf(id) } });
+}
+
+export default class Tasks extends View {
   init(_props, cx) {
     cx.spawn(async () => {
-      for (;;) if ((await nextCommand()) === "new-space") await newSpace();
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "open-project") await openProject();
+        else if (command === "rename") rename(focused()?.space);
+        else if (command === "close") close(focused()?.space);
+      }
     });
+    // Colors chosen while the key was still named after spaces.
+    if (!shared(COLORS) && shared("river.space-colors")) setShared(COLORS, shared("river.space-colors"));
     // river-changes hides its own block and shows it again, but a mod only starts once its
     // block has been shown: a block left hidden by the last run is shown here, to start it.
     run("layout.show", { id: "sidebar-changes" });
@@ -423,7 +442,7 @@ export default class Spaces extends View {
   }
 
   menu({ w, tree }) {
-    openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: tree ? "task" : "project", target: { id: w.id } } });
+    openOverlay({ mod: "river-task-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: tree ? "task" : "project", target: { id: w.id } } });
   }
 
   orderingDue(now) {
@@ -455,6 +474,8 @@ export default class Spaces extends View {
         for (const k of list) if (nested(k) && k.g.repo === r.g.repo) out.push({ ...k, tree: "nested" });
       }
     }
+    const kinds = Object.fromEntries(out.map((r) => [r.w.id, r.tree ? "task" : "project"]));
+    if (JSON.stringify(kinds) !== JSON.stringify(shared(KINDS) ?? {})) setShared(KINDS, kinds);
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
     const order = sp.map(w => w.id);
@@ -500,7 +521,7 @@ export default class Spaces extends View {
   }
 
   statusDot(t, a, spinner = 11) {
-    if (a.status === "working") return svg("mods/river-spaces/icons/spinner.svg").size(spinner).flex_none().text_color(t.working).spin(900);
+    if (a.status === "working") return svg("mods/river-tasks/icons/spinner.svg").size(spinner).flex_none().text_color(t.working).spin(900);
     if (a.status === "idle") return div().size(7).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
     return div().size(7).flex_none().rounded(4).bg(t[a.status] ?? t.dim);
   }
@@ -524,7 +545,7 @@ export default class Spaces extends View {
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
         if (this.going.has(a.space)) return;
-        openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: "agent", target: { tab: a.tab, pane: a.pane } } });
+        openOverlay({ mod: "river-task-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: "agent", target: { tab: a.tab, pane: a.pane } } });
       })
       .when(Boolean(picture), (el) => el.child(picture))
       .child(div().flex_1().min_w(0).truncate().text_color(isResting ? t.muted : t.foreground).child(context.name(a)))
@@ -578,7 +599,7 @@ export default class Spaces extends View {
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const folded = this.folded.has(m);
-      const icon = svg(`mods/river-spaces/icons/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
+      const icon = svg(`mods/river-tasks/icons/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
@@ -600,16 +621,16 @@ export default class Spaces extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); if (m) run("space.new", { machine: m }); else cx.spawn(newSpace); }).child("+")))
+            .on_click((_e, cx) => { cx.stop_propagation(); if (m) run("space.new", { machine: m }); else cx.spawn(openProject); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-          .child(svg(`mods/river-spaces/icons/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
+          .child(svg(`mods/river-tasks/icons/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { if (m) run("space.new", { machine: m }); else cx.spawn(newSpace); })
+        .on_click((_e, cx) => { if (m) run("space.new", { machine: m }); else cx.spawn(openProject); })
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`Open project on ${m ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
-            .child(svg("mods/river-spaces/icons/plus.svg").size(10))))
-        .when(!collapsed, el => el.child(svg("mods/river-spaces/icons/plus.svg").size(12)).child("Open project there"));
+            .child(svg("mods/river-tasks/icons/plus.svg").size(10))))
+        .when(!collapsed, el => el.child(svg("mods/river-tasks/icons/plus.svg").size(12)).child("Open project there"));
       if (!collapsed && rebuilt) return [head];
       const cell = collapsed ? railCell : (el) => el;
       return [cell(head), ...(folded ? [] : mine.length ? mine.flatMap(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
@@ -684,18 +705,18 @@ export default class Spaces extends View {
           .flex_none()
           .gap(8)
           .items_center()
-          .when(Boolean(tree), el => el.pl(nested ? 26 : 3).child(svg("mods/river-spaces/icons/diamond.svg").size(12).flex_none().when(!nested, (icon) => icon.mr(3)).text_color(color)))
+          .when(Boolean(tree), el => el.pl(nested ? 26 : 3).child(svg("mods/river-tasks/icons/diamond.svg").size(12).flex_none().when(!nested, (icon) => icon.mr(3)).text_color(color)))
           .when(!tree, el => el.child(svg(letterIcon(w.name)).size(18).flex_none().text_color(color)))
           .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(label({ w, g, tree })))
           .when(tree === "orphan", (el) => el.child(div().flex_none().max_w(110).truncate().text_size(11.5).text_color(t.dim).child(g.name)))
-          .when(going, (el) => el.child(svg("mods/river-spaces/icons/spinner.svg").size(12).mx(1).flex_none().text_color(t.dim).spin(900)))
+          .when(going, (el) => el.child(svg("mods/river-tasks/icons/spinner.svg").size(12).mx(1).flex_none().text_color(t.dim).spin(900)))
           .when(!tree && !going, (el) => el.child(
             div().id(`space-task-${w.id}`).size(20).when(this.hovered !== w.id, (b) => b.invisible()).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
               .tooltip("New task")
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
               .on_click((_e, cx) => { cx.stop_propagation(); newTask(w); })
-              .child(svg("mods/river-spaces/icons/plus.svg").size(12)),
+              .child(svg("mods/river-tasks/icons/plus.svg").size(12)),
           ))
           .when(dots, (el) => el.child(h_flex().flex_none().gap(2).items_center().children(mine.map((a) => h_flex().w(STATUS_WIDTH).flex_none().justify_center().child(this.statusDot(t, a)))))),
       )
@@ -728,7 +749,7 @@ export default class Spaces extends View {
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pt(8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .on_mouse_down("right", () => openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: "empty" } }))
+        .on_mouse_down("right", () => openOverlay({ mod: "river-task-menu", kind: "popup", width: 412, height: 170, frame: "none", props: { kind: "empty" } }))
         .children(this.grouped(t, collapsed)))
       .when(collapsed, (el) => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(toggleSidebar).child("»"))));

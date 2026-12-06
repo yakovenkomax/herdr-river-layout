@@ -1,8 +1,12 @@
 {
 	"global": {
-		"cmd-n": "river-spaces.new-space",
-		"cmd-shift-n": "mod.open:river-create-task",
-		"cmd-shift-f": "mod.open:river-find"
+		"cmd-n": "mod.open:river-create-task",
+		"cmd-shift-f": "mod.open:river-find",
+		"cmd-p": "mod.open:river-picker",
+		"cmd-shift-p": "mod.open:river-palette",
+		"cmd-/": "mod.open:river-help",
+		"cmd-shift-/": "mod.open:river-help",
+		"shift-f2": "river-tasks.rename"
 	},
 	"layout:river": {
 		"cmd-w": "river-tabs.close-tab",

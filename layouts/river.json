@@ -44,10 +44,10 @@
 							"type": "stack",
 							"children": [
 								{
-									"id": "spaces",
+									"id": "tasks",
 									"type": "block",
 									"content": {
-										"mod": "river-spaces"
+										"mod": "river-tasks"
 									}
 								},
 								{
@@ -58,7 +58,7 @@
 									}
 								}
 							],
-							"active": "spaces",
+							"active": "tasks",
 							"size": {
 								"weight": 1.05
 							},
