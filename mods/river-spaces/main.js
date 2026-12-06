@@ -32,6 +32,7 @@ const rowHeight = ({ tree, on }) => (tree ? 32 : 34) - (on ? SELECTED_TRIM : 0);
 const SELECTED_TRIM = 4;
 const BRANCH_HEIGHT = 15;
 const AGENT_HEIGHT = 30;
+const STATUS_WIDTH = 14;
 // Selecting a space unfolds its branch and agents; heights and opacity animate natively.
 const UNFOLD = { duration: 160, easing: "ease-out" };
 const FOLDER_GAP = 12;
@@ -491,15 +492,15 @@ export default class Spaces extends View {
     localStorage.setItem("agents.changed", JSON.stringify(this.agentChanged));
   }
 
+  // In a box as wide as the one a task row gives each dot, so the two line up.
   agentStatus(t, a) {
-    if (a.status === "working") return svg("mods/river-spaces/icons/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
-    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
-    return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? (t.done ?? t.dim) : t.dim + "00");
+    const shown = a.status === "working" || a.status === "idle" || a.status === "done";
+    return h_flex().w(STATUS_WIDTH).flex_none().justify_center().child(this.statusDot(t, a, 12).when(!shown, (el) => el.invisible()));
   }
 
-  statusDot(t, a) {
-    if (a.status === "working") return svg("mods/river-spaces/icons/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
+  statusDot(t, a, spinner = 11) {
+    if (a.status === "working") return svg("mods/river-spaces/icons/spinner.svg").size(spinner).flex_none().text_color(t.working).spin(900);
     if (a.status === "idle") return div().size(7).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
     return div().size(7).flex_none().rounded(4).bg(t[a.status] ?? t.dim);
   }
@@ -687,7 +688,7 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(svg(letterIcon(w.name)).size(18).flex_none().text_color(color)))
           .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(label({ w, g, tree })))
           .when(tree === "orphan", (el) => el.child(div().flex_none().max_w(110).truncate().text_size(11.5).text_color(t.dim).child(g.name)))
-          .when(going, (el) => el.child(svg("mods/river-spaces/icons/spinner.svg").size(12).mx(4).flex_none().text_color(t.dim).spin(900)))
+          .when(going, (el) => el.child(svg("mods/river-spaces/icons/spinner.svg").size(12).mx(1).flex_none().text_color(t.dim).spin(900)))
           .when(!tree && !going, (el) => el.child(
             div().id(`space-task-${w.id}`).size(20).when(this.hovered !== w.id, (b) => b.invisible()).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
               .tooltip("New task")
@@ -696,8 +697,7 @@ export default class Spaces extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); newTask(w); })
               .child(svg("mods/river-spaces/icons/plus.svg").size(12)),
           ))
-          // Each dot sits in a box as wide as an agent row's status, so the two line up.
-          .when(dots, (el) => el.child(h_flex().flex_none().gap(2).items_center().children(mine.map((a) => h_flex().w(14).flex_none().justify_center().child(this.statusDot(t, a)))))),
+          .when(dots, (el) => el.child(h_flex().flex_none().gap(2).items_center().children(mine.map((a) => h_flex().w(STATUS_WIDTH).flex_none().justify_center().child(this.statusDot(t, a)))))),
       )
       .when(Boolean(branch), (el) => el.child(
         div().id(`space-branch-${w.id}`).absolute().left(8 + (nested ? 46 : 26)).right(8).top(base - 8 + SELECTED_TRIM / 2).truncate().text_size(11.5).text_color(t.dim)
