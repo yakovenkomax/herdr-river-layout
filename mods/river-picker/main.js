@@ -1,44 +1,31 @@
 // Go to a tab. Projects and tasks with something that needs you come first, quiet ones
 // (no agent running) fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to
-// close a tab, Esc to leave. Last rows: new work (a tab here, a project on this
-// computer or on each connected machine).
+// close a tab, Esc to leave.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, openOverlay, shared, setShared } from "herdr";
+import { agents, spaces, panes, terminals, run, theme, settings, props, closeOverlay, shared } from "herdr";
 
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const ICONS = "mods/river-picker/icons";
 
-// Space colors, kept by space id in shared "space.colors": a theme
-// color name ("ansi6") or a picked #rrggbb. A space seen without one gets
-// the theme color fewest spaces use, once; every mod does the same in the
-// same order, so they agree, and adding or renaming spaces moves nothing.
-const PROJECT_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-function spaceColors() {
-  const ids = new Set(spaces().map((p) => p.id));
-  const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-  let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-  for (const p of spaces()) {
-    if (kept[p.id] || p.name === "~") continue;
-    const uses = (c) => Object.values(kept).filter((v) => v === c).length;
-    kept[p.id] = PROJECT_COLORS.reduce((best, c) => (uses(c) < uses(best) ? c : best));
-    changed = true;
-  }
-  if (changed) setShared("space.colors", kept);
-  return kept;
-}
-function spaceColor(t, p) {
-  if (p.name === "~") return t.dim;
-  const c = spaceColors()[p.id] ?? PROJECT_COLORS[0];
-  return c.startsWith("#") ? c : (MARK[c] ?? t[c]);
+// A project's icon as the sidebar draws it, from the same shared state: "river.kinds"
+// and "river.task-colors", written by river-tasks and river-task-menu. A task gets none.
+function projectIcon(t, w) {
+  if (shared("river.kinds")?.[w.id] === "task") return null;
+  const first = [...w.name.normalize("NFKD")][0]?.toLowerCase() ?? "";
+  return svg(/^[a-z]$/.test(first) ? `${ICONS}/letters/${first}.svg` : `${ICONS}/circle-dot.svg`).size(18).flex_none().text_color(t[shared("river.task-colors")?.[w.id]] ?? t.dim);
 }
 
-// Keep the whole leading emoji in the avatar (same rule in spaces and picker).
-// Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
-// selector, modifier or joiner can signal that we matched only part of a glyph.
-const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
-function spaceAvatar(name) {
-  return EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?");
+// The tab bar's icons: a file tab shows a file, with a diff mark while it has changes; any
+// other tab shows its program's icon. A file view lists itself in the shared "river.views"
+// only once it has been shown, so a tab not opened yet is known by its pane's mod alone.
+function tabIcon(t, tab) {
+  const own = panes().filter((p) => p.tab === tab.id);
+  const view = own.map((p) => shared("river.views")?.[p.pane]).find(Boolean);
+  if (view || own.some((p) => p.mod && p.mod === shared("river.viewer"))) return svg(`${ICONS}/${view?.hasChanges ? "file-diff" : "file"}.svg`).size(14).flex_none().text_color(t.muted);
+  const program = (own.find((p) => p.program?.agent) ?? own[0])?.program;
+  if (!program?.icon) return div().size(14).flex_none();
+  return program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none();
 }
 
 export default class Picker extends View {
@@ -56,15 +43,7 @@ export default class Picker extends View {
     this.at = null;
     this.scroll = 0;
     this.showEarlier = false;
-    this.machines = [];
     this.handle = cx.focus_handle();
-    cx.spawn(async (cx) => {
-      try {
-        const r = await hc(["machine", "ls", "--json"]);
-        if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => m.state === "connected" && !m.temporary).map((m) => m.name);
-      } catch {}
-      cx.notify();
-    });
   }
 
   close() {
@@ -103,9 +82,6 @@ export default class Picker extends View {
       out.push({ kind: "earlier", count: quiet.length });
       if (this.showEarlier || f) quiet.forEach(add);
     }
-    out.push({ kind: "new" });
-    out.push({ kind: "space", machine: null });
-    for (const m of this.machines) out.push({ kind: "space", machine: m });
     return out;
   }
 
@@ -120,8 +96,6 @@ export default class Picker extends View {
     }
     this.close();
     if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
-    else if (r.kind === "new") run("tab.new");
-    else if (r.kind === "space") r.machine ? run("space.new", { machine: r.machine }) : run("river-tasks.open-project");
   }
 
   glyph(t, st) {
@@ -135,12 +109,12 @@ export default class Picker extends View {
     const pickable = rows.filter((r) => r.kind !== "head");
     // Opens on where you are.
     if (this.at === null) this.at = Math.max(0, pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active));
-    this.at = Math.min(this.at, pickable.length - 1);
+    this.at = Math.max(0, Math.min(this.at, pickable.length - 1));
     const sel = pickable[this.at];
     // One continuous strip: each row (and the group title before it) at a fixed
     // y. Scrolling moves the strip only as far as it takes to keep the selected
     // row in view, so the arrows can't run the selection off the list.
-    const H = { head: 29, earlier: 35, new: 36, ctx: 32, space: 32 };
+    const H = { head: 29, earlier: 35, ctx: 32 };
     const tops = [];
     let y = 0;
     rows.forEach((r) => { tops.push(y); y += H[r.kind] ?? 32; });
@@ -171,7 +145,7 @@ export default class Picker extends View {
           .text_size(11)
           .font_semibold()
           .text_color(t.dim)
-          .child(h_flex().size(18).rounded(5).bg(spaceColor(t, r.w)).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(r.w.name)))
+          .children([projectIcon(t, r.w)].filter(Boolean))
           .child(r.w.name);
       }
       if (r.kind === "earlier") {
@@ -191,25 +165,6 @@ export default class Picker extends View {
           .child(`earlier: ${r.count} quiet ${r.count > 1 ? "projects and tasks" : "project or task"} ${this.showEarlier ? "▴" : "▾"}`);
       }
       const on = r === sel;
-      if (r.kind === "new" || r.kind === "space") {
-        const label = r.kind === "new" ? "new tab" : r.machine ? `open project on ${r.machine}` : "open project";
-        return h_flex()
-          .id(r.kind === "new" ? "pk-new" : `pk-space-${r.machine ?? "here"}`)
-          .mx(4)
-          .when(r.kind === "new", (el) => el.mt(4))
-          .px(10)
-          .h(32)
-          .items_center()
-          .rounded(7)
-          .gap(8)
-          .text_color(t.muted)
-          .cursor_pointer()
-          .when(on, (el) => el.bg(t.hover))
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => this.go(r))
-          .child(div().w(12).child("+"))
-          .child(label);
-      }
       const who = r.mine.map((a) => a.program?.name ?? "agent").join(" · ");
       const here = r.w.active && r.ctx.active;
       return h_flex()
@@ -224,8 +179,9 @@ export default class Picker extends View {
         .when(on, (el) => el.bg(t.hover))
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.go(r))
-        .child(this.glyph(t, r.ctx.status))
+        .child(tabIcon(t, r.ctx))
         .child(div().flex_1().truncate().text_color(t.foreground).when(here, (d) => d.font_semibold()).child(r.ctx.name))
+        .when(Boolean(r.ctx.status), (el) => el.child(this.glyph(t, r.ctx.status)))
         .when(r.ctx.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
         .when(r.ctx.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
         .child(div().text_size(11).text_color(t.dim).child(who + (r.team ? `  +${r.team}` : "")));
@@ -243,6 +199,7 @@ export default class Picker extends View {
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") return this.close();
+        if (!pickable.length) return;
         if (k === "down") this.at = (this.at + 1) % pickable.length;
         else if (k === "up") this.at = (this.at + pickable.length - 1) % pickable.length;
         else if (k === "d" && e.modifiers.control) {

@@ -35,10 +35,10 @@ No mod names another mod. They meet through shared-state keys; the first three a
 | Key | Value | Written by | Read by |
 |---|---|---|---|
 | `river.viewer` | name of the mod that shows files | the viewer (`river-changes`) | `river-files`, `river-find` |
-| `river.views` | `{ [pane id]: { file, on, path, hasChanges, status } }`, one entry per open file tab; `path` is the one to show, from the repository's root for a file in one; `status` is `"A"`, `"M"` or `"D"` for a file with uncommitted changes (the tab bar colors its name by it), else `null` | the viewer | `river-tabs`, `river-pane`, `river-files` |
+| `river.views` | `{ [pane id]: { file, on, path, hasChanges, status } }`, one entry per open file tab; `path` is the one to show, from the repository's root for a file in one; `status` is `"A"`, `"M"` or `"D"` for a file with uncommitted changes (the tab bar colors its name by it), else `null` | the viewer | `river-tabs`, `river-pane`, `river-files`, `river-picker` |
 | `river.diff-mode` | `"unified"` or `"split"` | `river-pane` | the viewer |
-| `river.task-colors` | `{ [space id]: theme color name }`, the color of a project's or task's icon; no entry is the default grey (`dim`) | `river-task-menu` | `river-tasks` |
-| `river.kinds` | `{ [space id]: "project" \| "task" }`, what the sidebar lists each space as; no entry reads as a project | `river-tasks` | `river-files` |
+| `river.task-colors` | `{ [space id]: theme color name }`, the color of a project's or task's icon; no entry is the default grey (`dim`) | `river-task-menu` | `river-tasks`, `river-picker` |
+| `river.kinds` | `{ [space id]: "project" \| "task" }`, what the sidebar lists each space as; no entry reads as a project | `river-tasks` | `river-files`, `river-picker` |
 | `river.close-jobs` | `[{ id, on, main, tasks: [{ space, top, branch, force }], then }]`, the deletions asked for and not finished; their tasks are disabled in the sidebar meanwhile | `river-close` (adds), `river-tasks` (does them, removes) | `river-tasks`, `river-close` |
 | `river.closing` | `[worktree path]`, the worktrees being deleted right now; their panels keep what they show meanwhile | `river-tasks` | `river-changes`, `river-files` |
 | `river.task-agents` | `{ [machine]: agents }`, the installed agents each machine last reported | `river-create-task` | `river-create-task` |
