@@ -60,7 +60,10 @@ export default class FindInFiles extends View {
     this.exclude.on("change", (_e, cx) => this.pathsChanged(cx));
     [this.input, this.include, this.exclude].forEach((input) => {
       input.on("submit", () => this.open(this.hits[this.selected]));
-      input.on("focus", () => (this.focused = input));
+      input.on("focus", (_e, cx) => {
+        this.focused = input;
+        cx.notify();
+      });
     });
 
     // The last query is selected, so typing replaces it.
@@ -271,6 +274,7 @@ export default class FindInFiles extends View {
       options: this.options,
       onToggle: (option, cx) => this.toggle(option, cx),
       paths: this.filtersOpen ? [this.include, this.exclude] : null,
+      focused: this.focused,
       onFilters: (cx) => this.toggleFilters(cx),
       root: this.root,
       status: this.status(),
