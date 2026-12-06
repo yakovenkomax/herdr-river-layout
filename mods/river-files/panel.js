@@ -201,7 +201,7 @@ export class Panel {
           }
           for (const item of cached.text.split("\0").filter(Boolean).slice(0, TOTAL)) {
             const xy = item.slice(0, 2), absolute = joinPath(root.top, item.slice(3));
-            if (contains(root.physical, absolute)) marks[root.path + absolute.slice(root.physical.length)] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
+            if (contains(root.physical, absolute)) marks[root.path + absolute.slice(root.physical.length)] = xy === "??" || xy.includes("A") ? "A" : xy.includes("D") ? "D" : "M";
           }
         }
         if (!this.current(context) || generation !== this.generation) return;

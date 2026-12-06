@@ -108,6 +108,8 @@ export default class Tabs extends View {
       const program = lead?.program;
       const fileView = own.map(p => shared("river.views")?.[p.pane]).find(Boolean);
       const name = label(c, lead);
+      const status = fileView?.status;
+      const nameColor = status === "A" ? t.ansi2 : status === "D" ? t.ansi1 : status === "M" ? t.ansi4 : null;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
       const quiet = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.78) : t.dim;
       const closeHover = c.active && sheetColor ? mix(sheetColor, sheetInk, 0.12) : t.border;
@@ -126,7 +128,7 @@ export default class Tabs extends View {
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         // A file tab (a pane listed in the shared "river.views") has no program to take an icon from.
         .when(Boolean(fileView), el => el.child(svg(fileView.hasChanges ? "mods/river-tabs/icons/file-diff.svg" : "mods/river-tabs/icons/file.svg").size(14).flex_none().mr(1).opacity(c.active ? 1 : 0.6).text_color(ink)))
-        .child(div().min_w(0).max_w(170).truncate().child(name))
+        .child(div().min_w(0).max_w(170).truncate().when(Boolean(nameColor), el => el.text_color(nameColor)).child(name))
         .when(Boolean(c.zoomed), el => el.child(svg("mods/river-tabs/icons/unzoom.svg").size(12).flex_none().text_color(c.active && sheetInk ? sheetInk : t.accent)))
         .when(c.status === "working", el => el.child(svg("mods/river-tabs/icons/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).flex_none().rounded(3).bg(t[c.status])))

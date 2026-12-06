@@ -113,6 +113,7 @@ export class DiffView {
     // One file, read-only. With uncommitted changes it is shown as their diff; comments need its repo.
     this.fileTarget = null;
     this.hasChanges = false;
+    this.status = null;
     // Which pane this is: found once in the layout document, to publish what it shows.
     this.paneId = null;
     this.paneLookups = 0;
@@ -179,7 +180,7 @@ export class DiffView {
 
   publish() {
     const file = String(props()?.file ?? ""), target = this.target();
-    if (this.paneId) publishView(this.paneId, { file, on: props()?.on ?? null, path: target?.canComment ? target.path : file, hasChanges: this.hasChanges });
+    if (this.paneId) publishView(this.paneId, { file, on: props()?.on ?? null, path: target?.canComment ? target.path : file, hasChanges: this.hasChanges, status: this.hasChanges ? this.status : null });
   }
 
   // Closes the pane of a file that is gone, or its tab when it is the tab's only pane. A space's
@@ -263,7 +264,13 @@ export class DiffView {
       if (isGone) result = { rows: [], note: "This file no longer exists" };
 
       const rawKey = JSON.stringify([result.note, result.rows.length, result.rows.map((row) => row.kind[0] + row.text).join("\n")]);
-      if (rawKey === this.rawKey) return;
+      const isSameStatus = (status?.status ?? null) === this.status;
+      this.status = status?.status ?? null;
+      if (rawKey === this.rawKey) {
+        if (!isSameStatus) this.publish();
+
+        return;
+      }
 
       this.rawKey = rawKey;
       this.rows = result.rows;

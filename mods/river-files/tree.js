@@ -80,8 +80,7 @@ export class RowChunk extends View {
         .on_mouse_down("right", (event, cx) => { if (row.leaving) cx.stop_propagation(); else panel.menu(row.path, row.kind, row.root, event, cx); })
         .child(folder ? svg(`mods/river-files/icons/chevron-${row.open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.muted) : div().w(12).flex_none())
         .child(svg(`mods/river-files/icons/${folder ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().min_w(0).truncate().child(row.name))
-        .when(Boolean(row.mark), el => el.child(div().text_size(12).text_color(row.mark === "A" ? t.ansi2 : row.mark === "D" || row.mark === "U" ? t.ansi1 : t.ansi3).child(row.mark)));
+        .child(div().flex_1().min_w(0).truncate().when(Boolean(row.mark), el => el.text_color(row.mark === "A" ? t.ansi2 : row.mark === "D" ? t.ansi1 : t.ansi4)).child(row.name));
     }));
   }
 }

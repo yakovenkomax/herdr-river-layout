@@ -6,8 +6,8 @@ export const MOD = "river-changes";
 // The name of the mod that shows files, set by that mod. Another mod opens a file with
 // tab.new { mod: <that name>, props: { role: "file", file, root, on } }.
 export const VIEWER = "river.viewer";
-// { [pane id]: { file, on, path, hasChanges } }: what each open file tab shows; path is the one to
-// show, from the repo's root for a file in one. A pane listed here is a
+// { [pane id]: { file, on, path, hasChanges, status } }: what each open file tab shows; path is the one to
+// show, from the repo's root for a file in one; status is "A", "M" or "D" for a changed file, else null. A pane listed here is a
 // file view; a tab bar, a pane header or a file tree marks the file of the tab in front with it.
 export const VIEWS = "river.views";
 // { [repo root]: [{ id, path, side: "new" | "old" | "file", from, to, body }] }
