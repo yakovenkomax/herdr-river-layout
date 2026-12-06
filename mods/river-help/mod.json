@@ -1,0 +1,24 @@
+{
+  "place": "none",
+  "cloned_from": {
+    "name": "help",
+    "version": "0.1.20"
+  },
+  "title": "Keys",
+  "overlay": {
+    "kind": "dialog",
+    "width": 560,
+    "height": 0.8
+  },
+  "palette": [
+    {
+      "title": "Keys",
+      "command": "mod.open",
+      "args": {
+        "name": "river-help"
+      },
+      "words": "keybindings shortcuts help project task",
+      "group": "App"
+    }
+  ]
+}

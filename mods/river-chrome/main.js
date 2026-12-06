@@ -62,15 +62,15 @@ function formatShortcut(keys, mac) {
 }
 
 const LISTS = [
-  { id: "spaces", title: "Tasks", icon: "mods/river-chrome/icons/list-checks.svg" },
+  { id: "tasks", title: "Tasks", icon: "mods/river-chrome/icons/list-checks.svg" },
   { id: "files", title: "File tree", icon: "mods/river-chrome/icons/folder-tree.svg" },
 ];
 
 export default class WorkspaceChrome extends View {
   init() {
-    // A mod only starts once its block has been shown, and river-spaces does the sidebar's
-    // background work (close jobs, the new-space key): each start opens on the tasks list.
-    if (props()?.part !== "search") run("layout.select", { stack: "sidebar-top", child: "spaces" });
+    // A mod only starts once its block has been shown, and river-tasks does the sidebar's
+    // background work (close jobs, the open-project key): each start opens on the tasks list.
+    if (props()?.part !== "search") run("layout.select", { stack: "sidebar-top", child: "tasks" });
   }
   lists(t, active) {
     return h_flex().id("river-lists").h(28).p(2).gap(2).flex_none().items_center().rounded(7).bg(t.hover)
@@ -83,10 +83,10 @@ export default class WorkspaceChrome extends View {
         .child(svg(icon).size(14))));
   }
   search(t, mac, width) {
-    const hint = formatShortcut(keys().find(k => k.section === "global" && k.action === "app.palette")?.keys, mac);
+    const hint = formatShortcut(keys().find(k => k.section === "global" && k.action === "mod.open:river-palette")?.keys, mac);
     return h_flex().id("river-search").h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
       .bg(t.hover).text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("app.palette"))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("mod.open", { name: "river-palette" }))
       .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
       .when(Boolean(hint) && width >= 210, el => el.child(div().flex_none().text_size(11).child(hint)));
@@ -103,7 +103,7 @@ export default class WorkspaceChrome extends View {
     const active = find(root, "sidebar-top")?.active;
     if (props()?.part === "search") return searchRow ? h_flex().size_full().px(8).gap(10).child(this.search(t, mac, width)).child(this.lists(t, active)) : div();
     // The rail has no room for a file tree and no buttons to leave it with.
-    if (collapsed && active === "files") run("layout.select", { stack: "sidebar-top", child: "spaces" });
+    if (collapsed && active === "files") run("layout.select", { stack: "sidebar-top", child: "tasks" });
     const row = find(root, "sidebar-search");
     if (row && Boolean(row.hidden) === searchRow) run(searchRow ? "layout.show" : "layout.hide", { id: "sidebar-search" });
     // No sidebar toggle: cmd-b hides it.

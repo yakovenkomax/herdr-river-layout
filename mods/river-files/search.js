@@ -1,9 +1,20 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
-import { exec } from "herdr";
+import { exec, keys, window as appWindow } from "herdr";
 import { basename, joinPath } from "./paths.js";
 
 export const SEARCH_LIMIT = 200;
+
+// The key bound to river-tabs' find-files, which focuses this field ("⇧⌘O", "Ctrl+Shift+O").
+function findKey() {
+  const stroke = keys().find(k => k.action === "river-tabs.find-files" && k.keys.trim())?.keys.trim().split(/\s+/)[0];
+  if (!stroke) return "";
+  const mac = appWindow()?.platform === "macos";
+  const names = mac ? { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" } : { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Super" };
+  const parts = stroke.split("-"), key = parts.pop();
+  const held = new Set(parts.map(m => ({ secondary: mac ? "cmd" : "ctrl", super: "cmd", win: "cmd" })[m.toLowerCase()] ?? m.toLowerCase()));
+  return [...Object.keys(names).filter(m => held.has(m)).map(m => names[m]), key.length === 1 ? key.toUpperCase() : key].join(mac ? "" : "+");
+}
 export const pathTerms = query => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
 // Inside a git repo the search lists what git tracks plus untracked files
@@ -120,7 +131,7 @@ export class FileSearch {
       .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
       .child(h_flex().flex_1().min_w(0).h(32).px(10).gap(6).items_center().bg(t.background).border_1().border_color(this.focused ? t.accent : t.input).rounded(8)
         .child(Input.new(this.input).id("files-search-input").flex_1().min_w(0).h_full().text_size(13).text_color(t.foreground).accessibility_label("Find files"))
-        .when(!this.query, el => el.child(div().id("files-search-key").flex_none().text_size(12).text_color(t.dim).child("⇧⌘O"))))
+        .when(!this.query, el => el.child(div().id("files-search-key").flex_none().text_size(12).text_color(t.dim).child(findKey()))))
       .when(Boolean(this.query), el => el.child(div().id("files-search-clear").px(6).h(32).flex().items_center().text_size(12).text_color(t.muted).cursor_default().rounded(8).role("button").accessibility_label("Clear file search").hover(s => s.bg(t.hover))
         .on_click((_event, cx) => { cx.stop_propagation(); this.clear(cx); this.input.focus(); }).child("Clear")));
   }

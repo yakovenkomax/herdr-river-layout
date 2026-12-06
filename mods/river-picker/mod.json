@@ -1,0 +1,26 @@
+{
+  "place": "none",
+  "cloned_from": {
+    "name": "picker",
+    "version": "0.1.20"
+  },
+  "title": "Go to",
+  "overlay": {
+    "kind": "popup",
+    "at": "top",
+    "offset": 40,
+    "width": 640,
+    "height": 0.8
+  },
+  "palette": [
+    {
+      "title": "Go to project, task or tab…",
+      "command": "mod.open",
+      "args": {
+        "name": "river-picker"
+      },
+      "group": "Projects and tasks",
+      "words": "switch jump find agent"
+    }
+  ]
+}

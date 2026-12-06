@@ -75,7 +75,7 @@ export default class Tabs extends View {
         else if (command === "find-files") {
           run("layout.select", { stack: "sidebar-top", child: "files" });
           run("layout.show", { id: "sidebar" });
-          // The rail shows no file tree: widen it as river-spaces' own toggle does.
+          // The rail shows no file tree: widen it as river-tasks' own toggle does.
           if ((find(layout(), "sidebar")?.size?.px ?? Infinity) < 160) {
             setShared("sidebar.collapsed", false);
             run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
@@ -123,7 +123,7 @@ export default class Tabs extends View {
           if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
           else run("tab.select", { id: c.id });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "river-space-menu", kind: "popup", width: 412, height: 260, frame: "none", props: { kind: "tab", target: { id: c.id, space: space.id } } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "river-task-menu", kind: "popup", width: 412, height: 260, frame: "none", props: { kind: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(div().flex_none().mr(1).opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         // A file tab (a pane listed in the shared "river.views") has no program to take an icon from.
@@ -162,7 +162,7 @@ export default class Tabs extends View {
       .child(h_flex().relative().flex_initial().min_w(0).h_full().child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_end().overflow_x_scrollbar()
         .children([div().relative().w(9).h(TAB_HEIGHT).flex_none().when(Boolean(shown[0]?.active), el => el.child(foot("left").right(0))),
           ...shown.map(item), h_flex().h(TAB_HEIGHT).flex_none().items_center()
-          .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), 28)),
+          .child(button("tab-new", svg("mods/river-tabs/icons/plus.svg").size(15), () => openOverlay({ mod: "river-new-menu", kind: "popup", width: 250, height: 512 }), 28)),
           // Room for the fade to lie on, so it covers nothing when the tabs fit or are scrolled to the end.
           div().w(FADE_WIDTH).flex_none()])).child(fade(t.chrome)))
       .child(div().flex_1())

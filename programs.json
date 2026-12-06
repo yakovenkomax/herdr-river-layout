@@ -1,5 +1,5 @@
 {
 	"programs": {
-		"claude": { "icon": "mods/river-spaces/icons/claude.svg", "tint": false }
+		"claude": { "icon": "mods/river-tasks/icons/claude.svg", "tint": false }
 	}
 }

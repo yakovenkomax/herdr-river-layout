@@ -1,0 +1,40 @@
+{
+  "place": "none",
+  "title": "Tasks",
+  "cloned_from": {
+    "name": "spaces",
+    "version": "0.1.14"
+  },
+  "palette": [
+    {
+      "title": "Open project",
+      "command": "river-tasks.open-project",
+      "group": "Projects and tasks",
+      "words": "new folder repository"
+    },
+    {
+      "title": "Rename project or task",
+      "command": "river-tasks.rename",
+      "group": "Projects and tasks",
+      "words": "title name"
+    },
+    {
+      "title": "Close project or task",
+      "command": "river-tasks.close",
+      "group": "Projects and tasks",
+      "words": "kill delete worktree"
+    },
+    {
+      "title": "Next project or task",
+      "command": "space.next",
+      "group": "Projects and tasks",
+      "words": "switch"
+    },
+    {
+      "title": "Previous project or task",
+      "command": "space.prev",
+      "group": "Projects and tasks",
+      "words": "switch"
+    }
+  ]
+}

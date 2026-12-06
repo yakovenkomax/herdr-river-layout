@@ -2,7 +2,7 @@
 // (without kind: a space on a linked worktree is a task).
 // A project closes its tasks with it. The box deletes the worktrees and branches too.
 // Enter closes, Space ticks the box, Esc cancels.
-// Deleting is handed to river-spaces, which outlives this dialog: closing the dialog can't stop it.
+// Deleting is handed to river-tasks, which outlives this dialog: closing the dialog can't stop it.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -16,7 +16,7 @@ function place(s, all) {
   return all.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || null;
 }
 
-// The deletions river-spaces has to do, each
+// The deletions river-tasks has to do, each
 // { id, on, main, tasks: [{ space, top, branch, force }], then: [space id] } (`then`: spaces closed after).
 const JOBS = "river.close-jobs";
 const closing = (id) => (shared(JOBS) ?? []).some((j) => j.then.includes(id) || j.tasks.some((k) => k.space === id));

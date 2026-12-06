@@ -1,10 +1,12 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, focused, panes, spaces, window as appWindow, settings, props, run, notify, openOverlay, closeOverlay } from "herdr";
+import { exec, focused, panes, spaces, window as appWindow, settings, props, run, notify, openOverlay, closeOverlay, shared } from "herdr";
 import { basename, dirname, joinPath, contains, relativePath } from "./paths.js";
 import { appearance } from "./appearance.js";
 
 const WIDTH = 220, ROW = 30, RULE = 9, PAD = 5;
+// { [space id]: "project" | "task" }, written by river-tasks.
+const kindOf = (id) => shared("river.kinds")?.[id] ?? "project";
 
 function menuItems(target) {
   const platform = appWindow().platform;
@@ -53,7 +55,7 @@ function reference(target) {
 
 async function insertReference(target, cx) {
   const active = target.active;
-  if (!active?.terminal) throw new Error("There is no active terminal in this space");
+  if (!active?.terminal) throw new Error(`There is no active terminal in this ${kindOf(target.space)}`);
   const space = spaces().find(s => s.id === target.space), tabs = new Set(space.tabs.map(t => t.id));
   if (active.pane && !panes().some(p => p.pane === active.pane && tabs.has(p.tab) && p.terminal)) throw new Error("The target terminal is no longer available");
   const previous = cx.read_from_clipboard();
@@ -90,7 +92,7 @@ export class Menu {
     this.busy = true; cx.notify();
     cx.spawn(async cx => {
       try {
-        if (!spaces().some(s => s.id === target.space && s.machine === target.on)) throw new Error("The target space is no longer available");
+        if (!spaces().some(s => s.id === target.space && s.machine === target.on)) throw new Error(`The target ${kindOf(target.space)} is no longer available`);
         if (item.id === "agent") await insertReference(target, cx);
         else if (item.id === "name") cx.write_to_clipboard(basename(target.path));
         else if (item.id === "path") cx.write_to_clipboard(target.path);
