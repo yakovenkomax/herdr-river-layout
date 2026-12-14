@@ -169,7 +169,7 @@ export class Sidebar {
       .hover((style) => style.bg(t.hover))
       .tooltip(`${file.path} · ${STATUS_LABEL[file.status]}`)
       .on_click((_event, cx) => this.open(file, cx))
-      .child(svg("mods/river-files/icons/file.svg").size(14).flex_none().text_color(t.muted))
+      .child(svg("mods/river-changes/icons/file.svg").size(14).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(color).child(name))
       .when(count > 0, (el) => el.child(div().flex_none().min_w(18).h(18).px(5).flex().items_center().justify_center().rounded(9).bg(t.accent + "33").text_size(10.5).text_color(t.accent).child(String(count))));
   }
